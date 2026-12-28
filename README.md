@@ -1,38 +1,88 @@
-# AI Trading – Freqtrade + Strategi Fibonacci
+# TradeAI – Freqtrade bots with Fibonacci strategies
 
-Bot crypto untuk **spot** dan **futures** guna [Freqtrade](https://www.freqtrade.io) (di atas CCXT).
-Exchange default ialah **OKX**, sebab Binance dan Bybit disekat oleh ISP di Malaysia (DNS dialih).
+Crypto trading bots for **spot** and **futures**, built on [Freqtrade](https://www.freqtrade.io) (which uses CCXT).
+The default exchange is **OKX**, because Binance and Bybit are blocked by ISPs in Malaysia (DNS redirection).
 
-> Untuk belajar dan backtest sahaja, bukan nasihat pelaburan. Futures dengan leverage boleh habiskan modal.
+> For learning and backtesting only. This is not investment advice. Leveraged futures can wipe out your capital.
 
-## Struktur
+## Screenshots
+
+**Fiboniq Desk**: open positions from every bot, with entry, SL, TP and DCA levels drawn on the chart.
+
+![Fiboniq Desk showing open positions and a candlestick chart](docs/images/dashboard-positions.png)
+
+**History**: closed trades from every bot.
+
+![Fiboniq Desk showing closed trades](docs/images/dashboard-history.png)
+
+*The candles are real OKX market data. The positions, trades and balances are made-up sample data, not trading results. The dashboard's interface is partly in Malay.*
+
+## Project structure
 
 ```
-config.spot.json                      # spot, dry-run, strategi FibStrategySpot (long sahaja)
-config.futures.json                   # futures USDT perpetual, isolated, dry-run, FibStrategy (long + short)
-config.okx-demo.json                  # sama macam futures, tapi order ke OKX Demo Trading (sandbox)
-config.private.json                   # login FreqUI / API server (rahsia, tak masuk git)
-config.fiboniq-{3m,5m,15m}.json       # bot Fiboniq (port 8082 / 8081 / 8083)
-start-fiboniq.ps1                     # hidupkan semua bot dalam tetingkap sendiri
-dashboard/positions.html              # Fiboniq Desk: paparan posisi gaya exchange
-docker-compose.yml, docker/            # 4 bot dalam Docker (Raspberry Pi / server)
-scripts/deploy-pi.ps1                 # hantar dan hidupkan bot di Pi melalui Tailscale
-scripts/convert_csv.py                # tukar CSV sendiri ke format Freqtrade
-user_data/strategies/FibStrategy.py   # strategi Fibonacci
-user_data/data/okx/                   # data hasil convert (spot di sini, futures di ./futures)
-.venv/                                # Python virtualenv (Freqtrade 2026.11)
+config.spot.json                      # spot, dry-run, FibStrategySpot (long only)
+config.futures.json                   # USDT perpetual futures, isolated, dry-run, FibStrategy (long + short)
+config.okx-demo.json                  # like futures, but sends orders to OKX Demo Trading (sandbox)
+config.private.json                   # FreqUI / API server login (secret, not in git; you create it)
+config.fiboniq-{3m,5m,15m}.json       # Fiboniq bots (ports 8082 / 8081 / 8083)
+start-fiboniq.ps1                     # starts every bot in its own window
+dashboard/positions.html              # Fiboniq Desk: exchange-style positions page
+docker-compose.yml, docker/           # the 4 bots in Docker (Raspberry Pi / server)
+scripts/deploy-pi.ps1                 # deploys and starts the bots on a Pi over Tailscale
+scripts/convert_csv.py                # converts your own CSV files to Freqtrade format
+scripts/crypto_backtest.py            # fast backtest on crypto data downloaded by Freqtrade
+scripts/stock_backtest.py             # the same strategies on intraday stock data
+scripts/monthly_stats.py              # monthly statistics from backtest results
+user_data/strategies/FibStrategy.py   # Fibonacci swing strategy
+user_data/strategies/FibOTE.py        # OTE strategies, including Fiboniq
 ```
 
-## 1. Aktifkan environment
+Market data (`data/`, `user_data/data/`), results, databases and `.venv/` are not in the repo.
+
+## 1. Set up the environment
+
+The commands below are for Windows PowerShell. The project uses Freqtrade 2026.11.
 
 ```powershell
+git clone https://github.com/aniqbinlutpi/tradeai.git
+cd tradeai
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+pip install freqtrade==2026.11
+freqtrade install-ui
 ```
 
-## 2. Masukkan data sendiri
+If the install fails, see the [Freqtrade installation guide](https://www.freqtrade.io/en/stable/installation/).
 
-Letak CSV dalam folder `data/` (contohnya `data/BTCUSDT_1h.csv`). Kolum yang diperlukan: masa, open, high, low, close dan volume.
-Format masa boleh epoch (s/ms/us) atau string tarikh.
+### Create `config.private.json`
+
+FreqUI, Fiboniq Desk, `start-fiboniq.ps1` and the Docker setup all need this file. Create it in the project root and replace every `CHANGE_ME` with your own value:
+
+```json
+{
+  "api_server": {
+    "enabled": true,
+    "listen_ip_address": "127.0.0.1",
+    "listen_port": 8080,
+    "verbosity": "error",
+    "enable_openapi": false,
+    "jwt_secret_key": "CHANGE_ME",
+    "ws_token": "CHANGE_ME",
+    "CORS_origins": ["http://127.0.0.1:8080"],
+    "username": "CHANGE_ME",
+    "password": "CHANGE_ME"
+  },
+  "force_entry_enable": true
+}
+```
+
+Generate a random value for each secret with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+The file is listed in `.gitignore`. Never share or commit it.
+
+## 2. Add your own data
+
+Put CSV files in `data/` (for example `data/BTCUSDT_1h.csv`). Required columns: time, open, high, low, close and volume.
+Time can be an epoch value (s/ms/us) or a date string.
 
 ```powershell
 # Spot
@@ -41,12 +91,12 @@ python scripts\convert_csv.py data\BTCUSDT_1h.csv --pair BTC/USDT --timeframe 1h
 # Futures
 python scripts\convert_csv.py data\BTCUSDT_1h.csv --pair BTC/USDT:USDT --timeframe 1h --trading-mode futures
 
-# (Futures, pilihan tapi disyorkan) funding rate dan mark price
+# (Futures, optional but recommended) funding rate and mark price
 python scripts\convert_csv.py data\BTC_funding.csv --pair BTC/USDT:USDT --timeframe 1h --candle-type funding_rate
 python scripts\convert_csv.py data\BTC_mark_1h.csv --pair BTC/USDT:USDT --timeframe 1h --candle-type mark
 ```
 
-Tanpa data funding, backtest futures anggap funding = 0 dan akan keluarkan amaran `No history for ..., funding_rate`.
+Without funding data, futures backtests assume funding = 0 and print the warning `No history for ..., funding_rate`.
 
 ## 3. Backtest
 
@@ -55,64 +105,62 @@ freqtrade backtesting -c config.spot.json --timerange 20240101-20251231 --fee 0.
 freqtrade backtesting -c config.futures.json --timerange 20240101-20251231 --fee 0.0005
 ```
 
-Tukar senarai pair dalam `pair_whitelist` (dalam config) supaya sama dengan data awak, atau guna `--pairs BTC/USDT:USDT`.
+Change `pair_whitelist` in the config to match your data, or pass `--pairs BTC/USDT:USDT`.
 
-## 4. Semak bias (WAJIB sebelum percaya keputusan)
+## 4. Check for bias (do this before trusting any result)
 
 ```powershell
 freqtrade lookahead-analysis -c config.futures.json --timerange 20240101-20250601
 freqtrade recursive-analysis -c config.futures.json --timerange 20240101-20250601
 ```
 
-## 5. Optimize parameter (hati-hati overfitting)
+## 5. Optimise parameters (beware of overfitting)
 
 ```powershell
 freqtrade hyperopt -c config.futures.json --hyperopt-loss SharpeHyperOptLoss --spaces buy sell -e 300 --timerange 20240101-20250101
 ```
 
-Kemudian uji keputusan tu pada **tempoh lain** (out-of-sample), contohnya `--timerange 20250101-`.
+Then test the result on a **different period** (out-of-sample), for example `--timerange 20250101-`.
 
-## 6. Dry-run (paper trade, harga live dan duit palsu)
+## 6. Dry-run (paper trading with live prices and fake money)
 
 ```powershell
 freqtrade trade -c config.futures.json
 ```
 
-`dry_run: true` sudah ditetapkan dalam config. Untuk dry-run, API key tidak diperlukan.
+`dry_run: true` is already set in the config. Dry-run does not need an API key.
 
-### Dashboard FreqUI (rasa macam akaun demo)
+### FreqUI dashboard
 
 ```powershell
 freqtrade trade -c config.futures.json -c config.private.json
 ```
 
-Lepas bot jalan, buka http://127.0.0.1:8080, klik **Login**, dan isi:
+Once the bot is running, open http://127.0.0.1:8080, click **Login** and enter:
 - **API Url:** `http://127.0.0.1:8080`
-- **Username** dan **password:** ambil dari `config.private.json`
+- **Username** and **password:** the ones in your `config.private.json`
 
-Dashboard tunjuk baki palsu, posisi terbuka, P&L, sejarah trade dan carta.
-`config.private.json` simpan login API dan ada dalam `.gitignore`. Jangan kongsi fail ni.
-UI cuma dibuka pada `127.0.0.1`, jadi hanya PC ini yang boleh akses.
-Untuk pasang semula UI: `freqtrade install-ui`.
+The dashboard shows the simulated balance, open positions, P&L, trade history and charts.
+It only listens on `127.0.0.1`, so only your own PC can reach it.
 
-`config.private.json` juga hidupkan `force_entry_enable`, jadi awak boleh buka posisi manual dari UI (Trade, kemudian Force entry) untuk test.
-Strategi tetap tentukan saiz posisi ikut risiko 1% dan SL Fibonacci semasa, jadi stake yang awak isi mungkin diubah.
+`config.private.json` also turns on `force_entry_enable`, so you can open test positions by hand from the UI (Trade, then Force entry).
+The strategy still sets the position size, so the stake you enter may be changed.
 
-**SL/TP sendiri:** isi Entry tag dengan `manual sl=46766.06 tp=55849.41`. Bot akan guna SL/TP tu, dan saiz posisi dikira supaya rugi di SL = 1% baki.
-Kalau SL/TP salah arah (contohnya SL di atas harga untuk long), tag tu diabaikan dan bot guna level Fib strategi.
+**Your own SL/TP:** set the Entry tag to `manual sl=46766.06 tp=55849.41`. The bot uses those levels.
+If they are on the wrong side (for example, an SL above the price on a long), the tag is ignored and the strategy's Fib levels are used.
 
-### Fiboniq: setup Fib pengguna, auto-trade 3m / 5m / 15m
+### Fiboniq: automated Fib setups on 3m / 5m / 15m
 
-Strategi `Fiboniq` (dalam `FibOTE.py`) bertindak bila nampak **breakout structure (BOS)**. Tiada penapis EMA200.
-1. Tarik Fib dari swing: level 1 = swing low/high, level 0 = breakout high/low.
-2. Terus letak **limit entry di 0.62**, untuk long atau short. Order ni kekal selagi setup masih sah. Ia dibatalkan kalau harga buat high/low baru atau level berubah.
-3. **DCA:** tambah layer di **0.705** dan **0.79** bila harga sampai, dengan saiz sama.
-4. **SL** di level 1 (+ buffer 0.1×ATR). **TP:** 1/3 di **0**, 1/3 di **−0.27**, baki di **−1**.
-5. Saiz: kalau ketiga-tiga layer fill dan kena SL, rugi ~1% baki. Leverage 10x.
+The `Fiboniq` strategy (in `FibOTE.py`) acts on a **break of structure (BOS)**. It has no EMA200 filter.
+1. Draw the Fib from the swing: level 1 = swing low/high, level 0 = breakout high/low.
+2. Place a **limit entry at 0.62**, long or short. The order stays while the setup is valid, and is cancelled if price makes a new high/low or the levels change.
+3. **DCA:** add equal-sized layers at **0.705** and **0.79** when price reaches them.
+4. **SL** at level 1 (plus a 0.1×ATR buffer). **TP:** 1/3 at **0**, 1/3 at **−0.27**, the rest at **−1**.
+5. Leverage is 10x. See [Trade size](#trade-size-100-usdt-per-trade) for sizing.
 
 ```powershell
-.\start-fiboniq.ps1                        # semua bot, setiap satu dalam tetingkap sendiri
-.\start-fiboniq.ps1 -Only fiboniq-5m       # bot tertentu sahaja
+.\start-fiboniq.ps1                        # every bot, each in its own window
+.\start-fiboniq.ps1 -Only fiboniq-5m       # selected bots only
 ```
 
 | Bot | Timeframe | Port | Config |
@@ -122,82 +170,83 @@ Strategi `Fiboniq` (dalam `FibOTE.py`) bertindak bila nampak **breakout structur
 | fiboniq-3m | 3m | 8082 | `config.fiboniq-3m.json` |
 | fiboniq-15m | 15m | 8083 | `config.fiboniq-15m.json` |
 
-Setiap bot ada baki palsu 1000 USDT dan database sendiri. Log disimpan dalam `user_data/logs/<nama-bot>.log`.
-Kalau skrip disekat oleh execution policy: `powershell -ExecutionPolicy Bypass -File .\start-fiboniq.ps1`.
+Each bot has its own 1000 USDT simulated balance and its own database. Logs go to `user_data/logs/<bot-name>.log`.
+If the execution policy blocks the script: `powershell -ExecutionPolicy Bypass -File .\start-fiboniq.ps1`.
 
-**Entry manual ikut Fib sendiri:** dalam Force entry, isi Entry tag dengan `manual f1=<level 1> f0=<level 0>`, contohnya `manual f1=61.46 f0=59.51` untuk short.
-Order manual kekal sampai 12 jam.
+**Manual entry with your own Fib:** in Force entry, set the Entry tag to `manual f1=<level 1> f0=<level 0>`, for example `manual f1=61.46 f0=59.51` for a short.
+Manual orders stay open for up to 12 hours.
 
-`custom_price_max_distance_ratio: 0.15` diperlukan. Default Freqtrade (2%) akan alihkan harga limit 0.62 yang jauh dari harga semasa.
+`custom_price_max_distance_ratio: 0.15` is required. Freqtrade's default (2%) would move a 0.62 limit price that is far from the current price.
 
-### Fiboniq Desk: paparan posisi gaya app exchange
+### Fiboniq Desk: exchange-style positions page
 
-Buka **http://127.0.0.1:8080/positions.html** dan log masuk dengan username/password dari `config.private.json`.
-- **Positions:** Unrealized PNL, ROE, Size, Margin, Entry/Mark/Liq. Price, SL, TP1–TP3 (yang dah kena dipotong), dan status DCA. Ada butang Close Position.
-- **Open Orders:** limit yang belum fill, dengan butang Cancel Order.
-- **History:** trade yang dah ditutup, dari semua bot.
-- **Carta:** candle live dari OKX (1m/3m/5m/15m/1h/4h), dengan garis Entry, SL, TP, Limit/DCA, Liq., MA20 dan MA50.
+Open **http://127.0.0.1:8080/positions.html** and log in with the username and password from `config.private.json`.
+- **Positions:** unrealized PNL, ROE, size, margin, entry/mark/liquidation price, SL, TP1–TP3 (struck through once hit) and DCA status, with a Close Position button.
+- **Open Orders:** unfilled limit orders, with a Cancel Order button.
+- **History:** closed trades from every bot.
+- **Chart:** live OKX candles (1m/3m/5m/15m/1h/4h) with entry, SL, TP, limit/DCA, liquidation, MA20 and MA50 lines.
 
-Kod sumber ada dalam `dashboard/positions.html`. `start-fiboniq.ps1` salin fail ni ke folder FreqUI setiap kali bot dihidupkan.
-CORS untuk `127.0.0.1:8080` dah dibuka dalam `config.private.json` supaya halaman ni (dan FreqUI) boleh baca bot 8081 hingga 8083.
+The source is `dashboard/positions.html`. `start-fiboniq.ps1` copies it to the FreqUI folder each time it starts the bots.
+The `CORS_origins` entry in `config.private.json` lets this page (and FreqUI) read the bots on ports 8081 to 8083.
 
-### Saiz trade: 100 USDT setiap trade
+### Trade size: 100 USDT per trade
 
-`config.futures.json` ada `"trade_margin_usdt": 100`. Setiap trade (semua bot) guna margin 100 USDT.
-- **Fiboniq (3 layer DCA):** 33.3 USDT setiap layer, jadi 100 USDT bila ketiga-tiga layer fill. Pada 10x, nilai posisi penuh = 1,000 USDT.
-- **swing-1h:** 100 USDT sekali masuk (2x).
-- Tag manual `stake=...` masih boleh override. Buang `trade_margin_usdt` untuk kembali ke saiz ikut risiko 1%.
+`config.futures.json` contains `"trade_margin_usdt": 100`, so every trade on every bot uses 100 USDT of margin.
+- **Fiboniq (3 DCA layers):** 33.3 USDT per layer, so 100 USDT once all three fill. At 10x, the full position is worth 1,000 USDT.
+- **swing-1h:** 100 USDT in a single entry (2x).
+- A manual `stake=...` tag still overrides this. Remove `trade_margin_usdt` to go back to sizing by 1% risk.
 
-### Jalan 24 jam di Raspberry Pi (Docker + Tailscale)
+### Run 24/7 on a Raspberry Pi (Docker + Tailscale)
 
-Keperluan: Pi 4 / Pi 400 / Pi 5 dengan **Raspberry Pi OS 64-bit** (imej Freqtrade cuma ada arm64, bukan 32-bit),
-Tailscale aktif di Pi dan PC ni. SSD melalui USB lebih tahan daripada SD card.
+Requirements: a Pi 4 / Pi 400 / Pi 5 with **64-bit Raspberry Pi OS** (the Freqtrade image has no 32-bit build),
+and Tailscale running on both the Pi and your PC. A USB SSD lasts longer than an SD card.
 
-Kali pertama (matikan bot di PC, pindah semua trade dan order yang sedang jalan ke Pi):
+First deployment (stops the bots on the PC, then moves all trades and open orders to the Pi, **overwriting any database already there**):
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <nama-pi> -User <user-pi> -WithDb
+powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <pi-name> -User <pi-user> -WithDb
 ```
-Kemas kini strategi/config/dashboard kemudian (trade di Pi kekal):
+Later strategy/config/dashboard updates (trades on the Pi are kept):
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <nama-pi> -User <user-pi>
+powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <pi-name> -User <pi-user>
 ```
-Skrip ni:
-1. (`-WithDb`) matikan bot di PC, salin db ke `user_data/db/` (swing-1h, fiboniq-5m/3m/15m).
-2. Jana `config.server.json` (listen 0.0.0.0 + CORS untuk nama/IP Tailscale Pi).
-3. Hantar pakej ke `~/fiboniq` di Pi dengan scp/ssh (akan minta password Pi).
-4. Jalankan `docker/pi-setup.sh` di Pi: pasang Docker jika belum ada, bina imej, hidupkan 4 bekas (`restart: unless-stopped`, jadi hidup semula lepas Pi reboot).
+The script:
+1. (`-WithDb`) stops the bots on the PC and copies their databases to `user_data/db/`.
+2. Generates `config.server.json` (listens on 0.0.0.0, with CORS for the Pi's Tailscale name and IP).
+3. Sends the package to `~/fiboniq` on the Pi with scp/ssh (it asks for the Pi's password).
+4. Runs `docker/pi-setup.sh` on the Pi: installs Docker if missing, builds the image and starts 4 containers (`restart: unless-stopped`, so they come back after a reboot).
 
-Selepas tu buka dari mana-mana peranti dalam Tailscale:
+Then, from any device on your Tailscale network (replace `raspberrypi` with your Pi's name):
 - Fiboniq Desk: `http://raspberrypi:8080/positions.html`
-- FreqUI: `http://raspberrypi:8080` (tambah bot `http://raspberrypi:8081`, `:8082`, `:8083`)
+- FreqUI: `http://raspberrypi:8080` (add the bots at `http://raspberrypi:8081`, `:8082`, `:8083`)
 
-Arahan berguna di Pi (dalam `~/fiboniq`): `docker compose ps`, `docker compose logs -f fiboniq-5m`,
-`docker compose restart`, `docker compose down`. Log bot juga ada dalam `user_data/logs/`.
-Port dibuka pada semua interface Pi (LAN rumah + Tailscale), dilindungi password API. Jangan forward port ni di router.
-Untuk Tailscale sahaja, letak `BIND_IP=<IP Tailscale Pi>` dalam `~/fiboniq/.env`.
+Useful commands on the Pi (in `~/fiboniq`): `docker compose ps`, `docker compose logs -f fiboniq-5m`,
+`docker compose restart`, `docker compose down`. Bot logs are also in `user_data/logs/`.
 
-## 7. Live (bila dah yakin sahaja)
+The ports are open on all of the Pi's interfaces (home LAN + Tailscale) and protected by the API password. Do not forward them on your router.
+For Tailscale only, put `BIND_IP=<Pi's Tailscale IP>` in `~/fiboniq/.env`.
 
-1. Buat API key OKX dengan kebenaran **Trade sahaja**: tiada Withdraw, dan aktifkan IP whitelist.
-2. Jangan tulis key dalam config. Guna environment variable:
+## 7. Going live (only once you are confident)
+
+1. Create an OKX API key with **Trade permission only**: no Withdraw, and with an IP whitelist.
+2. Do not write keys in a config file. Use environment variables:
    ```powershell
    $env:FREQTRADE__EXCHANGE__KEY = "..."
    $env:FREQTRADE__EXCHANGE__SECRET = "..."
-   $env:FREQTRADE__EXCHANGE__PASSWORD = "..."   # passphrase OKX
+   $env:FREQTRADE__EXCHANGE__PASSWORD = "..."   # OKX passphrase
    ```
-3. Tukar `"dry_run": false` dan mula dengan modal kecil.
+3. Set `"dry_run": false` and start with a small amount of capital.
 
-## Cara strategi berfungsi
+## How FibStrategy works
 
-| Langkah | Logik |
+| Step | Logic |
 |---|---|
-| Pivot | Pivot high/low disahkan selepas `pivot_right` (5) candle, jadi tiada lookahead |
-| Swing | Upswing (low dahulu, kemudian high) untuk long. Downswing untuk short |
-| Entry | Sentuhan **pertama** ke level 0.618, candle tutup semula melepasi level (bounce), swing belum tembus 0.786, dan sama arah dengan EMA200 |
-| Stoploss | Level 0.786, campur/tolak 0.25×ATR (disimpan semasa entry) |
-| Take profit | Swing high/low (boleh tambah extension 0.272 / 0.618) |
-| Saiz posisi | Rugi di SL ≈ 1% baki akaun (`risk_per_trade`) |
-| Leverage | Maks 2x (`max_leverage`) |
+| Pivot | A pivot high/low is confirmed after `pivot_right` (5) candles, so there is no lookahead |
+| Swing | Upswing (low first, then high) for longs. Downswing for shorts |
+| Entry | **First** touch of the 0.618 level, candle closes back beyond it (bounce), the swing has not broken 0.786, and the trade follows the EMA200 direction |
+| Stoploss | 0.786 level, plus/minus 0.25×ATR (stored at entry) |
+| Take profit | Swing high/low (optional 0.272 / 0.618 extension) |
+| Position size | Loss at SL ≈ 1% of the account balance (`risk_per_trade`), unless `trade_margin_usdt` is set |
+| Leverage | Up to 2x (`max_leverage`) |
 
-Parameter yang boleh di-hyperopt: `entry_level`, `sl_level`, `tp_extension`, `min_swing_pct`, `atr_buffer`.
-Tetapan pivot (`pivot_left`, `pivot_right`) diubah terus dalam fail strategi.
+Parameters you can hyperopt: `entry_level`, `sl_level`, `tp_extension`, `min_swing_pct`, `atr_buffer`.
+Pivot settings (`pivot_left`, `pivot_right`) are changed directly in the strategy file.
