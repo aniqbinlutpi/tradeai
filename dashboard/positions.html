@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ms">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -95,22 +95,22 @@
 
 <div id="loginView" class="panel login" hidden>
   <h2>Fiboniq Desk</h2>
-  <p>Log masuk dengan username dan password API bot (dari <code>config.private.json</code>).
-     Disimpan dalam browser ni sahaja.</p>
+  <p>Log in with the bot API username and password (from <code>config.private.json</code>).
+     Stored in this browser only.</p>
   <form id="loginForm">
     <label for="u">Username</label><input id="u" autocomplete="username" required>
     <label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required>
-    <button class="btn" type="submit">Masuk</button>
+    <button class="btn" type="submit">Log in</button>
     <div class="err" id="loginErr"></div>
   </form>
 </div>
 
 <div id="appView" hidden>
   <header>
-    <h1>Fiboniq Desk</h1><span class="tag">DRY-RUN · duit palsu</span>
+    <h1>Fiboniq Desk</h1><span class="tag">DRY-RUN · fake money</span>
     <div class="bots" id="botStatus"></div>
     <div class="summary">
-      <div><span>Jumlah baki (USDT)</span><b class="num" id="sumBal">–</b></div>
+      <div><span>Total balance (USDT)</span><b class="num" id="sumBal">–</b></div>
       <div><span>Unrealized PNL</span><b class="num" id="sumUpnl">–</b></div>
       <div><span>Realized PNL</span><b class="num" id="sumRpnl">–</b></div>
     </div>
@@ -179,7 +179,7 @@ function fp(v) { if (v === null || v === undefined || isNaN(v)) return "–"; re
 function fu(v, d = 2) { if (v === null || v === undefined || isNaN(v)) return "–"; return Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }); }
 function signed(v, d = 2, suffix = "") { if (v === null || v === undefined || isNaN(v)) return "–"; return (v > 0 ? "+" : "") + fu(v, d) + suffix; }
 const cls = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
-function ago(ts) { const m = Math.round((Date.now() - ts) / 60000); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}j ${m % 60}m`; }
+function ago(ts) { const m = Math.round((Date.now() - ts) / 60000); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`; }
 function dt(ts) { const d = new Date(ts); return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) + " " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); }
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), 3000); }
 
@@ -193,7 +193,7 @@ async function api(bot, path, opts = {}) {
   return r.json();
 }
 
-// ---------- level Fib untuk order manual (f1/f0) yang belum fill ----------
+// ---------- Fib levels for unfilled manual orders (f1/f0) ----------
 function manualLevels(tag, isShort) {
   if (!tag || !tag.toLowerCase().startsWith("manual")) return null;
   const v = {};
@@ -227,7 +227,7 @@ async function poll() {
   try {
     await Promise.all(BOTS.map(loadBot));
   } catch (e) {
-    if (e.auth) { logout("Username atau password salah."); return; }
+    if (e.auth) { logout("Wrong username or password."); return; }
   }
   render();
 }
@@ -260,7 +260,7 @@ function render() {
   $("sumRpnl").textContent = signed(rpnl); $("sumRpnl").className = "num " + cls(rpnl);
 
   $("botFilter").innerHTML = ["all", ...BOTS.map((b) => b.name)].map((n) =>
-    `<span class="chip ${state.botFilter === n ? "active" : ""}" data-bot="${esc(n)}">${n === "all" ? "Semua bot" : esc(n)}</span>`).join("");
+    `<span class="chip ${state.botFilter === n ? "active" : ""}" data-bot="${esc(n)}">${n === "all" ? "All bots" : esc(n)}</span>`).join("");
 
   const items = allPositions();
   const positions = items.filter((x) => x.t.amount > 0);
@@ -269,8 +269,8 @@ function render() {
   $("nOrd").textContent = orders.length;
 
   let html = "";
-  if (state.tab === "pos") html = positions.length ? positions.map(posCard).join("") : `<div class="empty">Tiada posisi terbuka.<br>Order yang menunggu ada dalam tab Open Orders.</div>`;
-  if (state.tab === "ord") html = orders.length ? orders.map(orderCard).join("") : `<div class="empty">Tiada order terbuka.</div>`;
+  if (state.tab === "pos") html = positions.length ? positions.map(posCard).join("") : `<div class="empty">No open positions.<br>Pending orders are in the Open Orders tab.</div>`;
+  if (state.tab === "ord") html = orders.length ? orders.map(orderCard).join("") : `<div class="empty">No open orders.</div>`;
   if (state.tab === "his") html = historyList();
   $("list").innerHTML = html;
   drawChart();
@@ -310,15 +310,15 @@ function posCard({ bot, t, c }) {
     <div class="grid num">
       <div><span class="lbl">Size (USDT)</span><b>${fu(size)}</b></div>
       <div><span class="lbl">Margin (USDT)</span><b>${fu(t.stake_amount)}</b></div>
-      <div><span class="lbl">Jarak SL</span><b>${t.stoploss_current_dist_pct !== undefined ? fu(Math.abs(t.stoploss_current_dist_pct)) + "%" : "–"}</b></div>
+      <div><span class="lbl">SL distance</span><b>${t.stoploss_current_dist_pct !== undefined ? fu(Math.abs(t.stoploss_current_dist_pct)) + "%" : "–"}</b></div>
       <div><span class="lbl">Entry Price</span><b>${fp(t.open_rate)}</b></div>
       <div><span class="lbl">Mark Price</span><b>${fp(t.current_rate)}</b></div>
       <div><span class="lbl">Liq. Price</span><b style="color:var(--orange)">${fp(t.liquidation_price)}</b></div>
     </div>
     ${levelsHtml(t, c)}
-    <div class="lbl" style="margin-top:8px">Dibuka ${dt(t.open_timestamp)} (${ago(t.open_timestamp)} lalu) · ${esc(t.enter_tag || "")}</div>
+    <div class="lbl" style="margin-top:8px">Opened ${dt(t.open_timestamp)} (${ago(t.open_timestamp)} ago) · ${esc(t.enter_tag || "")}</div>
     <div class="actions">
-      <button class="btn" data-chart="${esc(t.pair)}" data-tf="${esc(bot.tf)}">Lihat carta</button>
+      <button class="btn" data-chart="${esc(t.pair)}" data-tf="${esc(bot.tf)}">View chart</button>
       <button class="btn danger" data-close="${esc(bot.name)}" data-id="${t.trade_id}">Close Position</button>
     </div></div>`;
 }
@@ -328,17 +328,17 @@ function orderCard({ bot, t, c }) {
   const isEntry = o.ft_order_side === (t.is_short ? "sell" : "buy");
   return `<div class="card">${head(bot, t)}
     <div class="grid num">
-      <div><span class="lbl">Jenis</span><b>${esc((o.order_type || "limit").toUpperCase())} ${isEntry ? (t.amount > 0 ? "DCA" : "Entry") : "Exit"}</b></div>
-      <div><span class="lbl">Harga</span><b>${fp(o.safe_price)}</b></div>
-      <div><span class="lbl">Harga semasa</span><b>${fp(t.current_rate)}</b></div>
+      <div><span class="lbl">Type</span><b>${esc((o.order_type || "limit").toUpperCase())} ${isEntry ? (t.amount > 0 ? "DCA" : "Entry") : "Exit"}</b></div>
+      <div><span class="lbl">Price</span><b>${fp(o.safe_price)}</b></div>
+      <div><span class="lbl">Current price</span><b>${fp(t.current_rate)}</b></div>
       <div><span class="lbl">Amount</span><b>${o.amount ?? "–"}</b></div>
       <div><span class="lbl">Margin (USDT)</span><b>${fu(t.stake_amount)}</b></div>
-      <div><span class="lbl">Jarak</span><b>${o.safe_price ? fu(((o.safe_price - t.current_rate) / t.current_rate) * 100) + "%" : "–"}</b></div>
+      <div><span class="lbl">Distance</span><b>${o.safe_price ? fu(((o.safe_price - t.current_rate) / t.current_rate) * 100) + "%" : "–"}</b></div>
     </div>
-    ${levelsHtml(t, c) || `<div class="levels muted">SL/TP diset sebaik order fill (ikut Fib semasa).</div>`}
-    <div class="lbl" style="margin-top:8px">Diletak ${o.order_timestamp ? dt(o.order_timestamp) + " (" + ago(o.order_timestamp) + " lalu)" : "–"} · ${esc(t.enter_tag || "")}</div>
+    ${levelsHtml(t, c) || `<div class="levels muted">SL/TP are set once the order fills (from the current Fib).</div>`}
+    <div class="lbl" style="margin-top:8px">Placed ${o.order_timestamp ? dt(o.order_timestamp) + " (" + ago(o.order_timestamp) + " ago)" : "–"} · ${esc(t.enter_tag || "")}</div>
     <div class="actions">
-      <button class="btn" data-chart="${esc(t.pair)}" data-tf="${esc(bot.tf)}">Lihat carta</button>
+      <button class="btn" data-chart="${esc(t.pair)}" data-tf="${esc(bot.tf)}">View chart</button>
       <button class="btn danger" data-cancel="${esc(bot.name)}" data-id="${t.trade_id}">Cancel Order</button>
     </div></div>`;
 }
@@ -350,7 +350,7 @@ function historyList() {
     for (const t of state.data[b.name]?.trades || []) if (!t.is_open) rows.push({ b, t });
   }
   rows.sort((a, z) => (z.t.close_timestamp || 0) - (a.t.close_timestamp || 0));
-  if (!rows.length) return `<div class="empty">Belum ada trade yang ditutup.</div>`;
+  if (!rows.length) return `<div class="empty">No closed trades yet.</div>`;
   return rows.map(({ b, t }) => `<div class="card">${head(b, t)}
     <div class="hist num">
       <div class="lbl">Entry → Exit</div><div class="lbl" style="text-align:right">PNL (USDT)</div>
@@ -379,18 +379,18 @@ document.addEventListener("click", async (ev) => {
   } else if (el.dataset.close || el.dataset.cancel) {
     const bot = BOTS.find((b) => b.name === (el.dataset.close || el.dataset.cancel));
     const id = el.dataset.id;
-    const what = el.dataset.close ? `Tutup posisi #${id} (${bot.name}) pada harga market?` : `Batalkan order #${id} (${bot.name})?`;
+    const what = el.dataset.close ? `Close position #${id} (${bot.name}) at market price?` : `Cancel order #${id} (${bot.name})?`;
     if (!confirm(what)) return;
     try {
       if (el.dataset.close) await api(bot, "/forceexit", { method: "POST", body: JSON.stringify({ tradeid: String(id), ordertype: "market" }) });
       else await api(bot, `/trades/${id}/open-order`, { method: "DELETE" });
-      toast(el.dataset.close ? "Posisi ditutup." : "Order dibatalkan.");
+      toast(el.dataset.close ? "Position closed." : "Order cancelled.");
       setTimeout(poll, 800);
-    } catch (e) { toast("Gagal: " + e.message); }
+    } catch (e) { toast("Failed: " + e.message); }
   }
 });
 
-// ---------- chart (data candle awam OKX) ----------
+// ---------- chart (public OKX candle data) ----------
 function setTf(tf) {
   state.tf = tf;
   $("tfs").innerHTML = TFS.map(([k]) => `<button data-tfsel="${k}" class="${k === tf ? "active" : ""}">${k}</button>`).join("");
@@ -406,7 +406,7 @@ async function loadCandles() {
     if (want !== `${state.pair}|${state.tf}`) return;
     state.candles = (j.data || []).map((x) => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4] })).reverse();
     drawChart();
-  } catch (e) { /* cuba lagi pada kitaran seterusnya */ }
+  } catch (e) { /* retry on the next cycle */ }
 }
 
 function sma(arr, n) {
@@ -527,7 +527,7 @@ $("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   state.auth = btoa(`${$("u").value}:${$("p").value}`);
   try { await api(BOTS[0], "/show_config"); localStorage.setItem(AUTH_KEY, state.auth); start(); }
-  catch (err) { $("loginErr").textContent = err.auth ? "Username atau password salah." : "Bot 8080 tak dapat dihubungi."; }
+  catch (err) { $("loginErr").textContent = err.auth ? "Wrong username or password." : "Cannot reach the bot on port 8080."; }
 });
 
 let timers = [];

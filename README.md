@@ -15,7 +15,7 @@ The default exchange is **OKX**, because Binance and Bybit are blocked by ISPs i
 
 ![Fiboniq Desk showing closed trades](docs/images/dashboard-history.png)
 
-*The candles are real OKX market data. The positions, trades and balances are made-up sample data, not trading results. The dashboard's interface is partly in Malay.*
+*The candles are real OKX market data. The positions, trades and balances are made-up sample data, not trading results.*
 
 ## Project structure
 
