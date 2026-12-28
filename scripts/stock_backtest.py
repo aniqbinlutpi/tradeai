@@ -1,28 +1,28 @@
 """
-Backtest strategi Fibonacci (logik SAMA seperti user_data/strategies/FibStrategy.py)
-ke atas data saham intraday dalam fail zip (format: datetime,open,high,low,close,volume,
-satu fail .txt per ticker, tanpa header, waktu New York).
+Backtest the Fibonacci strategies (SAME logic as user_data/strategies/FibStrategy.py)
+on intraday stock data in zip files (format: datetime,open,high,low,close,volume,
+one .txt file per ticker, no header, New York time).
 
-Data dibaca terus dari zip (tak perlu extract 34 GB).
+Data is read straight from the zips (no need to extract 34 GB).
 
-Contoh:
-  # 30 ticker pertama dalam zip huruf A, 30min, long + short
+Examples:
+  # First 30 tickers in the letter A zip, 30min, long + short
   python scripts/stock_backtest.py --data data/30min --letters A --max-tickers 30
 
-  # Ticker tertentu, 5min, long sahaja, dari 2020
+  # Specific tickers, 5min, long only, from 2020
   python scripts/stock_backtest.py --data data/5min --tickers AAPL MSFT NVDA --long-only --start 2020-01-01
 
-  # Setup OTE pengguna (entry 0.705, SL 1, TP 1/3 di 0, -0.27, -1)
+  # OTE setup (entry 0.705, SL 1, TP 1/3 each at 0, -0.27, -1)
   python scripts/stock_backtest.py --data data/5min --strategy FibOTE --tag ote
-  # Variasi: entry 0.79, SL ke breakeven selepas TP1
+  # Variant: entry 0.79, SL to breakeven after TP1
   python scripts/stock_backtest.py --data data/5min --strategy FibOTE --tag ote79_be --set entry_level=0.79 be_after_tp1=true
 
-Model pelaksanaan (konservatif):
-  - Entry pada OPEN candle selepas signal.
-  - Kalau candle gap melepasi SL/TP, isi pada harga OPEN (gap risk saham semalaman).
-  - Kalau SL dan TP kedua-duanya dalam candle yang sama, anggap SL kena dulu.
-  - Kos = komisen + slippage (bps) setiap sisi.
-Keputusan dilaporkan dalam R (1R = jarak entry ke stoploss), jadi boleh banding merentas ticker.
+Execution model (conservative):
+  - Entry at the OPEN of the candle after the signal.
+  - If a candle gaps past SL/TP, fill at the OPEN price (overnight gap risk on stocks).
+  - If SL and TP are both inside the same candle, assume SL was hit first.
+  - Cost = commission + slippage (bps) per side.
+Results are reported in R (1R = distance from entry to stoploss), so tickers can be compared.
 """
 
 import argparse
@@ -48,7 +48,7 @@ FILE_RE = re.compile(r"stock_([A-Z])_full_(\w+?)_(adjsplitdiv|adjsplit)_\w+\.zip
 # Data
 # ---------------------------------------------------------------------------
 def find_zips(data_dir: Path, adjust: str, letters: set[str] | None) -> dict[str, Path]:
-    """Pulangkan {huruf: zip} untuk jenis adjust yang dipilih (abaikan fail '(1)' berganda)."""
+    """Return {letter: zip} for the chosen adjustment type (ignores duplicate '(1)' files)."""
     out: dict[str, Path] = {}
     for p in sorted(data_dir.rglob("*.zip")):
         m = FILE_RE.search(p.name)
@@ -79,7 +79,7 @@ def read_member(zip_path: Path, member: str) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# Strategi (guna kelas Freqtrade terus supaya logik sentiasa sama)
+# Strategy (uses the Freqtrade class directly so the logic is always the same)
 # ---------------------------------------------------------------------------
 _STRAT_CACHE: dict = {}
 
@@ -119,22 +119,22 @@ def signals(df: pd.DataFrame, opt: dict) -> pd.DataFrame:
     d["enter_tag"] = None
     d = s.populate_entry_trend(d, meta)
     if opt["long_only"]:
-        d["enter_short"] = 0  # Freqtrade abaikan short bila can_short=False; buat sama di sini
+        d["enter_short"] = 0  # Freqtrade ignores shorts when can_short=False; do the same here
     mode = getattr(getattr(s, "exit_mode", None), "value", "full")
     be = bool(getattr(getattr(s, "be_after_tp1", None), "value", False))
     return d, {"mode": mode, "be": be}
 
 
 # ---------------------------------------------------------------------------
-# Simulasi
+# Simulation
 # ---------------------------------------------------------------------------
 def simulate(d: pd.DataFrame, cost_bps: float, max_bars: int | None, plan: dict | None = None) -> list[dict]:
     """
-    Market mode (tiada kolum *_entry): masuk pada OPEN candle selepas signal.
-    Limit mode (ada kolum *_entry, cth FibOTE): limit order sah untuk 1 candle selepas
-    signal; diisi jika harga sampai. Pada candle fill, hanya SL disemak (konservatif).
-    plan["mode"] == "thirds" (perlu kolum *_tp1, *_tp2): 1/3 di tp1, 1/3 di tp2, 1/3 di tp.
-    plan["be"]: alih SL ke harga entry selepas TP1.
+    Market mode (no *_entry column): enter at the OPEN of the candle after the signal.
+    Limit mode (has a *_entry column, e.g. FibOTE): the limit order is valid for 1 candle after
+    the signal; filled if price reaches it. On the fill candle only SL is checked (conservative).
+    plan["mode"] == "thirds" (needs *_tp1, *_tp2 columns): 1/3 at tp1, 1/3 at tp2, 1/3 at tp.
+    plan["be"]: move SL to the entry price after TP1.
     """
     o, h, l, c = (d[k].to_numpy() for k in ("open", "high", "low", "close"))
     dates = d["date"].to_numpy()
@@ -182,19 +182,19 @@ def simulate(d: pd.DataFrame, cost_bps: float, max_bars: int | None, plan: dict 
                 continue
             if is_short:
                 if h[e] < lim:
-                    continue  # limit tak diisi
+                    continue  # limit not filled
                 entry = max(o[e], lim)
             else:
                 if l[e] > lim:
                     continue
                 entry = min(o[e], lim)
-            risk = abs(lim - sl)  # 1R ikut pelan
+            risk = abs(lim - sl)  # 1R as planned
             tp_on_first = False
         else:
             entry = o[e]
             risk = (sl - entry) if is_short else (entry - sl)
             if risk <= 0 or (is_short and entry <= tp) or (not is_short and entry >= tp):
-                continue  # gap pada open dah langgar setup
+                continue  # gap at the open already breaks the setup
             tp_on_first = True
         if risk <= 0:
             continue
@@ -209,7 +209,7 @@ def simulate(d: pd.DataFrame, cost_bps: float, max_bars: int | None, plan: dict 
         fills, reasons = [], []
         x = e
         for k, (target, frac) in enumerate(targets):
-            if start >= end:  # data habis selepas TP sebelumnya
+            if start >= end:  # data ran out after the previous TP
                 fills.append((left, c[end - 1]))
                 reasons.append("end_of_data")
                 x = end - 1
@@ -223,7 +223,7 @@ def simulate(d: pd.DataFrame, cost_bps: float, max_bars: int | None, plan: dict 
                     cur_sl = entry
                 start, first = x + 1, True
                 continue
-            fills.append((left, px_k))  # SL / data habis: tutup semua baki
+            fills.append((left, px_k))  # SL / end of data: close everything that is left
             reasons.append(r)
             break
         gross = sign * sum(f * (pxv - entry) for f, pxv in fills)
@@ -263,23 +263,23 @@ def process_ticker(args) -> tuple[str, list[dict] | None, str]:
         if opt["end"]:
             df = df[df["date"] < opt["end"]].reset_index(drop=True)
         if len(df) < opt["min_bars"]:
-            return tk, None, "data sikit"
+            return tk, None, "too little data"
         tail = df.tail(2000)
         if tail["close"].median() < opt["min_price"]:
-            return tk, None, "harga rendah"
+            return tk, None, "low price"
         if (tail["close"] * tail["volume"]).median() < opt["min_dollar_vol"]:
-            return tk, None, "tak liquid"
+            return tk, None, "illiquid"
         d, plan = signals(df, opt)
         trades = simulate(d, opt["cost_bps"], opt["max_bars"], plan)
         for t_ in trades:
             t_["ticker"] = tk
         return tk, trades, "ok"
-    except Exception as ex:  # data rosak dsb.
-        return tk, None, f"ralat: {ex.__class__.__name__}: {ex}"
+    except Exception as ex:  # corrupt data etc.
+        return tk, None, f"error: {ex.__class__.__name__}: {ex}"
 
 
 # ---------------------------------------------------------------------------
-# Laporan
+# Report
 # ---------------------------------------------------------------------------
 def summarize(t: pd.DataFrame, label: str) -> dict:
     if t.empty:
@@ -301,26 +301,26 @@ def summarize(t: pd.DataFrame, label: str) -> dict:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", type=Path, required=True, help="Folder zip, cth data/30min atau data/5min")
+    p.add_argument("--data", type=Path, required=True, help="Zip folder, e.g. data/30min or data/5min")
     p.add_argument("--adjust", choices=["adjsplit", "adjsplitdiv"], default="adjsplit")
-    p.add_argument("--letters", nargs="*", help="Huruf zip untuk diproses, cth A B C (default: semua)")
-    p.add_argument("--tickers", nargs="*", help="Ticker tertentu, cth AAPL MSFT")
-    p.add_argument("--max-tickers", type=int, help="Had bilangan ticker (untuk ujian cepat)")
-    p.add_argument("--strategy", default="FibStrategy", help="Nama strategi dalam user_data/strategies (cth FibOTE)")
-    p.add_argument("--set", nargs="*", default=[], metavar="NAMA=NILAI",
-                   help="Ubah parameter strategi, cth entry_level=0.79 be_after_tp1=true")
+    p.add_argument("--letters", nargs="*", help="Zip letters to process, e.g. A B C (default: all)")
+    p.add_argument("--tickers", nargs="*", help="Specific tickers, e.g. AAPL MSFT")
+    p.add_argument("--max-tickers", type=int, help="Limit the number of tickers (for quick tests)")
+    p.add_argument("--strategy", default="FibStrategy", help="Strategy name in user_data/strategies (e.g. FibOTE)")
+    p.add_argument("--set", nargs="*", default=[], metavar="NAME=VALUE",
+                   help="Override strategy parameters, e.g. entry_level=0.79 be_after_tp1=true")
     p.add_argument("--long-only", action="store_true")
-    p.add_argument("--start", help="Tarikh mula, cth 2020-01-01")
-    p.add_argument("--end", help="Tarikh akhir (eksklusif)")
-    p.add_argument("--all-hours", dest="rth_only", action="store_false", help="Termasuk pre/after market")
-    p.add_argument("--cost-bps", type=float, default=5.0, help="Komisen+slippage setiap sisi (bps)")
-    p.add_argument("--max-bars", type=int, help="Tutup trade selepas N candle (default: tiada had)")
+    p.add_argument("--start", help="Start date, e.g. 2020-01-01")
+    p.add_argument("--end", help="End date (exclusive)")
+    p.add_argument("--all-hours", dest="rth_only", action="store_false", help="Include pre/after market")
+    p.add_argument("--cost-bps", type=float, default=5.0, help="Commission+slippage per side (bps)")
+    p.add_argument("--max-bars", type=int, help="Close trades after N candles (default: no limit)")
     p.add_argument("--min-bars", type=int, default=3000)
     p.add_argument("--min-price", type=float, default=5.0)
-    p.add_argument("--min-dollar-vol", type=float, default=200_000, help="Median nilai dagangan per candle")
+    p.add_argument("--min-dollar-vol", type=float, default=200_000, help="Median traded value per candle")
     p.add_argument("--workers", type=int, default=None)
     p.add_argument("--out", type=Path, default=ROOT / "results")
-    p.add_argument("--tag", default="", help="Akhiran nama fail hasil, cth ote")
+    p.add_argument("--tag", default="", help="Suffix for the result file names, e.g. ote")
     a = p.parse_args()
 
     letters = set(a.letters) if a.letters else None
@@ -328,7 +328,7 @@ def main() -> None:
         letters = (letters or set()) | {tk[0].upper() for tk in a.tickers}
     zips = find_zips(a.data, a.adjust, letters)
     if not zips:
-        sys.exit(f"Tiada zip '{a.adjust}' dijumpai dalam {a.data}")
+        sys.exit(f"No '{a.adjust}' zips found in {a.data}")
 
     wanted = {tk.upper() for tk in a.tickers} if a.tickers else None
     jobs = []
@@ -343,7 +343,7 @@ def main() -> None:
     if a.max_tickers:
         jobs = jobs[: a.max_tickers]
     if not jobs:
-        sys.exit("Tiada ticker sepadan.")
+        sys.exit("No matching tickers.")
 
     opt = {
         "rth_only": a.rth_only,
@@ -358,7 +358,7 @@ def main() -> None:
         "cost_bps": a.cost_bps,
         "max_bars": a.max_bars,
     }
-    print(f"{len(jobs)} ticker dari {len(zips)} zip ({a.data}, {a.adjust}). Memproses...")
+    print(f"{len(jobs)} tickers from {len(zips)} zips ({a.data}, {a.adjust}). Processing...")
     t0 = time.time()
     all_trades: list[dict] = []
     skipped: dict[str, int] = {}
@@ -372,12 +372,12 @@ def main() -> None:
             else:
                 all_trades.extend(trades)
             if k % 100 == 0 or k == len(futs):
-                print(f"  {k}/{len(futs)} ticker, {len(all_trades)} trade, {time.time() - t0:.0f}s")
+                print(f"  {k}/{len(futs)} tickers, {len(all_trades)} trades, {time.time() - t0:.0f}s")
 
     if skipped:
-        print("Dilangkau:", ", ".join(f"{k}={v}" for k, v in skipped.items()))
+        print("Skipped:", ", ".join(f"{k}={v}" for k, v in skipped.items()))
     if not all_trades:
-        sys.exit("Tiada trade.")
+        sys.exit("No trades.")
 
     t = pd.DataFrame(all_trades)
     t["year"] = pd.to_datetime(t["entry_time"]).dt.year
@@ -386,20 +386,20 @@ def main() -> None:
     trades_csv = a.out / f"stock_trades_{tf}.csv"
     t.to_csv(trades_csv, index=False)
 
-    rows = [summarize(t, "SEMUA")]
+    rows = [summarize(t, "ALL")]
     rows += [summarize(g, f"side={s}") for s, g in t.groupby("side")]
     rows += [summarize(g, f"exit={s}") for s, g in t.groupby("reason")]
-    print("\n=== RINGKASAN ===")
+    print("\n=== SUMMARY ===")
     print(pd.DataFrame(rows).to_string(index=False))
 
-    print("\n=== IKUT TAHUN ===")
+    print("\n=== BY YEAR ===")
     print(pd.DataFrame([summarize(g, str(y)) for y, g in t.groupby("year")]).to_string(index=False))
 
     per_tk = pd.DataFrame([summarize(g, tk) for tk, g in t.groupby("ticker")]).sort_values("total_R")
     per_tk.to_csv(a.out / f"stock_per_ticker_{tf}.csv", index=False)
     pos = (per_tk["total_R"] > 0).mean() * 100
-    print(f"\nTicker dengan total_R > 0: {pos:.1f}% daripada {len(per_tk)}")
-    print(f"Fail: {trades_csv}  dan  {a.out / f'stock_per_ticker_{tf}.csv'}")
+    print(f"\nTickers with total_R > 0: {pos:.1f}% of {len(per_tk)}")
+    print(f"Files: {trades_csv}  and  {a.out / f'stock_per_ticker_{tf}.csv'}")
 
 
 if __name__ == "__main__":

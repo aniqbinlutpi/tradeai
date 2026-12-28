@@ -1,6 +1,6 @@
-# Imej Freqtrade rasmi (multi-arch: amd64 + arm64, jadi jalan di Raspberry Pi OS 64-bit)
-# ditambah halaman Fiboniq Desk ke dalam folder FreqUI.
-# Semua langkah sebagai ftuser (user lalai imej): freqtrade dipasang dalam site-packages ftuser.
+# Official Freqtrade image (multi-arch: amd64 + arm64, so it runs on 64-bit Raspberry Pi OS)
+# plus the Fiboniq Desk page in the FreqUI folder.
+# Every step runs as ftuser (the image's default user): freqtrade is installed in ftuser's site-packages.
 ARG FT_VERSION=2026.11
 FROM freqtradeorg/freqtrade:${FT_VERSION}
 

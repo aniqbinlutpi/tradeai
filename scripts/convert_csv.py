@@ -1,23 +1,23 @@
 """
-Tukar data CSV sendiri ke format Freqtrade (feather) supaya boleh terus backtest.
+Convert your own CSV data to Freqtrade format (feather), ready for backtesting.
 
-Contoh:
+Examples:
   # Spot
   python scripts/convert_csv.py data/BTCUSDT_1h.csv --pair BTC/USDT --timeframe 1h
 
   # Futures (USDT-M perpetual)
   python scripts/convert_csv.py data/BTCUSDT_1h.csv --pair BTC/USDT:USDT --timeframe 1h --trading-mode futures
 
-  # Funding rate futures (CSV: timestamp, funding_rate). Guna timeframe yang Freqtrade
-  # minta dalam amaran "No history for ..., funding_rate, <tf>" semasa backtest.
+  # Futures funding rate (CSV: timestamp, funding_rate). Use the timeframe Freqtrade
+  # asks for in the warning "No history for ..., funding_rate, <tf>" during a backtest.
   python scripts/convert_csv.py data/BTC_funding.csv --pair BTC/USDT:USDT --timeframe 1h --candle-type funding_rate
 
-Kolum yang dikenali (tak kira huruf besar/kecil):
-  masa   : timestamp, date, datetime, time, open_time, opentime
-  harga  : open, high, low, close (atau o, h, l, c)
-  volume : volume, vol, v  (kalau tiada, diisi 0 -- ada amaran)
-  funding: funding_rate, fundingrate, rate  (untuk --candle-type funding_rate)
-Masa boleh dalam epoch saat / milisaat / mikrosaat, atau string tarikh (dianggap UTC).
+Recognised columns (case-insensitive):
+  time   : timestamp, date, datetime, time, open_time, opentime
+  price  : open, high, low, close (or o, h, l, c)
+  volume : volume, vol, v  (filled with 0 if missing -- a warning is shown)
+  funding: funding_rate, fundingrate, rate  (for --candle-type funding_rate)
+Time can be an epoch in seconds / milliseconds / microseconds, or a date string (assumed UTC).
 """
 
 import argparse
@@ -62,26 +62,26 @@ def load_csv(path: Path, candle_type: CandleType) -> pd.DataFrame:
 
     tcol = find_col(cols, TIME_COLS)
     if tcol is None:
-        sys.exit(f"Tak jumpa kolum masa. Kolum yang ada: {list(raw.columns)}")
+        sys.exit(f"No time column found. Available columns: {list(raw.columns)}")
 
     out = pd.DataFrame({"date": parse_time(raw[tcol])})
 
     if candle_type == CandleType.FUNDING_RATE:
         fcol = find_col(cols, ALIASES["funding_rate"])
         if fcol is None:
-            sys.exit(f"Tak jumpa kolum funding rate. Kolum yang ada: {list(raw.columns)}")
+            sys.exit(f"No funding rate column found. Available columns: {list(raw.columns)}")
         out["funding_rate"] = raw[fcol].astype(float)
         return out
 
     for key in ("open", "high", "low", "close"):
         c = find_col(cols, ALIASES[key])
         if c is None:
-            sys.exit(f"Tak jumpa kolum '{key}'. Kolum yang ada: {list(raw.columns)}")
+            sys.exit(f"Column '{key}' not found. Available columns: {list(raw.columns)}")
         out[key] = raw[c].astype(float)
 
     vcol = find_col(cols, ALIASES["volume"])
     if vcol is None:
-        print("AMARAN: tiada kolum volume, diisi 0 (strategi yang tapis volume>0 takkan trade).")
+        print("WARNING: no volume column, filled with 0 (strategies that filter on volume>0 will not trade).")
         out["volume"] = 0.0
     else:
         out["volume"] = raw[vcol].astype(float)
@@ -95,7 +95,7 @@ def clean(df: pd.DataFrame, timeframe: str, strict_spacing: bool = True) -> pd.D
     df = df.reset_index(drop=True)
     dropped = before - len(df)
     if dropped:
-        print(f"Buang {dropped} baris (kosong/duplikat).")
+        print(f"Dropped {dropped} rows (empty/duplicate).")
 
     step = pd.Timedelta(seconds=timeframe_to_seconds(timeframe))
     diffs = df["date"].diff().dropna()
@@ -103,12 +103,12 @@ def clean(df: pd.DataFrame, timeframe: str, strict_spacing: bool = True) -> pd.D
         common = diffs.mode().iloc[0]
         if common != step:
             sys.exit(
-                f"Jarak candle biasa dalam fail ialah {common}, tapi --timeframe {timeframe} = {step}. "
-                "Semak timeframe."
+                f"The usual candle spacing in the file is {common}, but --timeframe {timeframe} = {step}. "
+                "Check the timeframe."
             )
         gaps = int((diffs > step).sum())
         if gaps:
-            print(f"AMARAN: {gaps} jurang (gap) dalam data. Freqtrade akan isi candle kosong semasa backtest.")
+            print(f"WARNING: {gaps} gaps in the data. Freqtrade will fill in empty candles during backtests.")
 
     if "high" not in df:
         return df
@@ -116,22 +116,22 @@ def clean(df: pd.DataFrame, timeframe: str, strict_spacing: bool = True) -> pd.D
         df["low"] > df[["open", "close"]].min(axis=1)
     )
     if bad.any():
-        print(f"AMARAN: {int(bad.sum())} candle dengan high/low tak konsisten.")
+        print(f"WARNING: {int(bad.sum())} candles with inconsistent high/low.")
     return df
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("csv", type=Path, help="Fail CSV input")
-    p.add_argument("--pair", required=True, help="Contoh: BTC/USDT (spot) atau BTC/USDT:USDT (futures)")
-    p.add_argument("--timeframe", required=True, help="Contoh: 1m, 5m, 15m, 1h, 4h, 1d")
-    p.add_argument("--exchange", default="okx", help="Nama folder exchange (default: okx)")
+    p.add_argument("csv", type=Path, help="Input CSV file")
+    p.add_argument("--pair", required=True, help="Example: BTC/USDT (spot) or BTC/USDT:USDT (futures)")
+    p.add_argument("--timeframe", required=True, help="Example: 1m, 5m, 15m, 1h, 4h, 1d")
+    p.add_argument("--exchange", default="okx", help="Exchange folder name (default: okx)")
     p.add_argument("--trading-mode", choices=["spot", "futures"], default="spot")
     p.add_argument(
         "--candle-type",
         choices=["auto", "mark", "funding_rate"],
         default="auto",
-        help="auto = spot/futures ikut --trading-mode",
+        help="auto = spot/futures according to --trading-mode",
     )
     p.add_argument("--datadir", type=Path, default=Path("user_data/data"))
     p.add_argument("--format", default="feather", choices=["feather", "json", "jsongz", "parquet"])
@@ -142,10 +142,10 @@ def main() -> None:
     else:
         candle_type = CandleType(args.candle_type)
     if candle_type != CandleType.SPOT and ":" not in args.pair:
-        sys.exit("Pair futures mesti ada settle currency, contoh BTC/USDT:USDT")
+        sys.exit("Futures pairs must include the settle currency, for example BTC/USDT:USDT")
 
-    # Funding rate dibayar tiap 1h/4h/8h ikut pair, jadi jaraknya tak semestinya
-    # sama dengan timeframe fail yang Freqtrade cari (lihat amaran semasa backtest).
+    # Funding is paid every 1h/4h/8h depending on the pair, so its spacing may not match
+    # the timeframe of the file Freqtrade looks for (see the warning during backtests).
     strict = candle_type != CandleType.FUNDING_RATE
     df = clean(load_csv(args.csv, candle_type), args.timeframe, strict_spacing=strict)
 
@@ -155,10 +155,10 @@ def main() -> None:
     handler.ohlcv_store(args.pair, args.timeframe, df, candle_type)
 
     print(
-        f"OK: {len(df)} candle {args.pair} {args.timeframe} ({candle_type.value}) "
+        f"OK: {len(df)} candles {args.pair} {args.timeframe} ({candle_type.value}) "
         f"{df['date'].iloc[0]} -> {df['date'].iloc[-1]}"
     )
-    print(f"Disimpan dalam: {datadir}")
+    print(f"Saved in: {datadir}")
 
 
 if __name__ == "__main__":

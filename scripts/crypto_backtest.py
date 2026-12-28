@@ -1,16 +1,16 @@
 """
-Backtest pantas strategi Fibonacci pada data crypto yang dimuat turun Freqtrade
-(user_data/data/okx), guna simulator SAMA seperti scripts/stock_backtest.py.
-Jauh lebih laju dari `freqtrade backtesting` untuk timeframe kecil (5m), dan
-keputusan boleh dibanding terus dengan saham (unit R).
+Fast backtest of the Fibonacci strategies on crypto data downloaded by Freqtrade
+(user_data/data/okx), using the SAME simulator as scripts/stock_backtest.py.
+Much faster than `freqtrade backtesting` on small timeframes (5m), and the
+results can be compared directly with stocks (in R).
 
-Contoh:
+Examples:
   python scripts/crypto_backtest.py --timeframe 5m --strategy FibOTE --tag ote
   python scripts/crypto_backtest.py --timeframe 30m --strategy FibOTE --tag ote_be --set be_after_tp1=true
   python scripts/crypto_backtest.py --timeframe 5m --mode spot --long-only
 
-Model kos: --cost-bps setiap sisi (default 5 = fee taker OKX futures ~0.05%).
-Funding rate dan leverage TIDAK dimasukkan (keputusan dalam R / % harga).
+Cost model: --cost-bps per side (default 5 = OKX futures taker fee, ~0.05%).
+Funding rate and leverage are NOT included (results in R / % of price).
 """
 
 import argparse
@@ -29,15 +29,15 @@ from freqtrade.enums import CandleType  # noqa: E402
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--pairs", nargs="*", default=["BTC", "ETH", "SOL"], help="Simbol asas, cth BTC ETH SOL")
-    p.add_argument("--timeframe", required=True, help="5m, 30m, 1h ... (timeframe data yang dimuat turun)")
-    p.add_argument("--resample", help="Gabung candle ke timeframe lebih besar, cth 4h atau 1d")
+    p.add_argument("--pairs", nargs="*", default=["BTC", "ETH", "SOL"], help="Base symbols, e.g. BTC ETH SOL")
+    p.add_argument("--timeframe", required=True, help="5m, 30m, 1h ... (timeframe of the downloaded data)")
+    p.add_argument("--resample", help="Merge candles into a larger timeframe, e.g. 4h or 1d")
     p.add_argument("--mode", choices=["futures", "spot"], default="futures")
     p.add_argument("--exchange", default="okx")
     p.add_argument("--strategy", default="FibOTE")
-    p.add_argument("--set", nargs="*", default=[], metavar="NAMA=NILAI")
+    p.add_argument("--set", nargs="*", default=[], metavar="NAME=VALUE")
     p.add_argument("--long-only", action="store_true")
-    p.add_argument("--start", help="cth 2025-01-01")
+    p.add_argument("--start", help="e.g. 2025-01-01")
     p.add_argument("--cost-bps", type=float, default=5.0)
     p.add_argument("--max-bars", type=int)
     p.add_argument("--tag", default="")
@@ -57,7 +57,7 @@ def main() -> None:
         pair = f"{base}/USDT:USDT" if a.mode == "futures" else f"{base}/USDT"
         df = load_pair_history(pair=pair, timeframe=a.timeframe, datadir=datadir, candle_type=ctype)
         if df.empty:
-            print(f"Tiada data {pair} {a.timeframe} dalam {datadir}")
+            print(f"No data for {pair} {a.timeframe} in {datadir}")
             continue
         df["date"] = df["date"].dt.tz_localize(None)
         if a.resample:
@@ -74,11 +74,11 @@ def main() -> None:
         trades = sb.simulate(d, a.cost_bps, a.max_bars, plan)
         for t in trades:
             t["ticker"] = base
-        print(f"{pair} {a.resample or a.timeframe}: {len(df)} candle, {len(trades)} trade")
+        print(f"{pair} {a.resample or a.timeframe}: {len(df)} candles, {len(trades)} trades")
         all_trades += trades
 
     if not all_trades:
-        sys.exit("Tiada trade.")
+        sys.exit("No trades.")
     t = pd.DataFrame(all_trades)
     t["year"] = pd.to_datetime(t["entry_time"]).dt.year
     tf_name = a.resample or a.timeframe
@@ -86,11 +86,11 @@ def main() -> None:
     a.out.mkdir(parents=True, exist_ok=True)
     t.to_csv(a.out / f"{name}.csv", index=False)
 
-    rows = [sb.summarize(t, "SEMUA")]
+    rows = [sb.summarize(t, "ALL")]
     rows += [sb.summarize(g, f"pair={k}") for k, g in t.groupby("ticker")]
     rows += [sb.summarize(g, f"side={k}") for k, g in t.groupby("side")]
     print(pd.DataFrame(rows).to_string(index=False))
-    print(f"Fail: {a.out / (name + '.csv')}")
+    print(f"File: {a.out / (name + '.csv')}")
 
 
 if __name__ == "__main__":

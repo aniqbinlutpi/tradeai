@@ -1,16 +1,16 @@
 <#
-Hantar bot ke Raspberry Pi (atau mana-mana server Linux) melalui Tailscale, kemudian
-hidupkan dengan Docker.
+Deploy the bots to a Raspberry Pi (or any Linux server) over Tailscale, then
+start them with Docker.
 
-Kali pertama (pindah trade yang sedang jalan dari PC ni):
-  powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <nama-pi> -User <user-pi> -WithDb
+First time (moves running trades from this PC):
+  powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <pi-name> -User <pi-user> -WithDb
 
-Kemas kini strategi/config/dashboard sahaja (db di Pi tak disentuh):
-  powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <nama-pi> -User <user-pi>
+Strategy/config/dashboard updates only (the databases on the Pi are not touched):
+  powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <pi-name> -User <pi-user>
 
--WithDb  : matikan bot di PC ni, salin trade (sqlite) ke Pi. Db sedia ada di Pi DITIMPA.
--StageOnly : sediakan fail sahaja (tiada ssh), untuk semakan.
-ssh/scp akan minta password Pi (kecuali Tailscale SSH atau kunci SSH dah diset).
+-WithDb  : stop the bots on this PC and copy the trades (sqlite) to the Pi. Existing databases on the Pi are OVERWRITTEN.
+-StageOnly : only prepare the files (no ssh), for inspection.
+ssh/scp will ask for the Pi's password (unless Tailscale SSH or an SSH key is set up).
 #>
 param(
     [string]$PiHost = "raspberrypi",
@@ -21,9 +21,9 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $StageOnly -and -not $User) { throw "Beri -User <nama user di Pi>" }
+if (-not $StageOnly -and -not $User) { throw "Pass -User <user name on the Pi>" }
 
-# --- 1. Matikan bot di PC (hanya bila pindah db, supaya trade tak berjalan di dua tempat)
+# --- 1. Stop the bots on the PC (only when moving databases, so trades do not run in two places)
 if ($WithDb -and -not $StageOnly) {
     $procs = Get-CimInstance Win32_Process -Filter "Name='freqtrade.exe'" |
         Where-Object { $_.CommandLine -match ' trade ' -and $_.CommandLine -match 'config\.futures\.json' }
@@ -33,12 +33,12 @@ if ($WithDb -and -not $StageOnly) {
         if ($parent -and $parent.Name -eq 'powershell.exe' -and $parent.CommandLine -match '(fiboniq-|swing-1h)') {
             Stop-Process -Id $parent.ProcessId -Force -Confirm:$false
         }
-        Write-Host "Bot PC dimatikan (PID $($p.ProcessId))"
+        Write-Host "PC bot stopped (PID $($p.ProcessId))"
     }
     Start-Sleep -Seconds 2
 }
 
-# --- 2. Sediakan fail
+# --- 2. Prepare the files
 $stage = Join-Path $env:TEMP "fiboniq-deploy"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force -Confirm:$false }
 $dirs = "docker", "dashboard", "user_data\strategies", "user_data\db"
@@ -50,7 +50,7 @@ $files = "docker-compose.yml", ".dockerignore", "docker\Dockerfile", "docker\pi-
 foreach ($f in $files) { Copy-Item (Join-Path $root $f) (Join-Path $stage $f) }
 Copy-Item (Join-Path $root "user_data\strategies\*.py") (Join-Path $stage "user_data\strategies")
 
-# CORS: alamat yang browser guna untuk buka http://<Pi>:8080
+# CORS: addresses the browser uses to open http://<Pi>:8080
 $origins = @("http://${PiHost}:8080")
 try {
     $ts = & tailscale status --json | ConvertFrom-Json
@@ -60,13 +60,13 @@ try {
             foreach ($ip in $peer.TailscaleIPs) { if ($ip -notmatch ':') { $origins += "http://${ip}:8080" } }
         }
     }
-} catch { Write-Host "tailscale tiada; CORS guna nama host sahaja" }
-# Config khusus server: dengar semua interface dalam bekas + CORS. Port ikut config bot (port 8080 untuk swing-1h).
+} catch { Write-Host "tailscale not available; CORS uses the host name only" }
+# Server-only config: listen on all interfaces inside the container + CORS. Ports come from each bot's config (8080 for swing-1h).
 $serverCfg = [ordered]@{ api_server = [ordered]@{ listen_ip_address = "0.0.0.0"; CORS_origins = @($origins | Select-Object -Unique) } }
 [IO.File]::WriteAllText((Join-Path $stage "config.server.json"), ($serverCfg | ConvertTo-Json -Depth 4) + "`n")
 
 if ($WithDb) {
-    # Salin db melalui sqlite backup (termasuk data dalam fail -wal).
+    # Copy databases with sqlite backup (includes data in the -wal files).
     $map = [ordered]@{
         "tradesv3.dryrun.sqlite"            = "swing-1h.sqlite"
         "tradesv3.dca5m.dryrun.sqlite"      = "fiboniq-5m.sqlite"
@@ -86,19 +86,19 @@ if ($WithDb) {
 $tgz = Join-Path $env:TEMP "fiboniq-deploy.tgz"
 if (Test-Path $tgz) { Remove-Item $tgz -Force -Confirm:$false }
 & "$env:SystemRoot\System32\tar.exe" -czf $tgz -C $stage .
-if ($LASTEXITCODE -ne 0) { throw "tar gagal" }
-Write-Host "Pakej siap: $tgz"
+if ($LASTEXITCODE -ne 0) { throw "tar failed" }
+Write-Host "Package ready: $tgz"
 if ($StageOnly) { Write-Host "Folder: $stage"; return }
 
-# --- 3. Hantar dan hidupkan di Pi
+# --- 3. Send to the Pi and start
 $target = "$User@$PiHost"
 & scp $tgz "${target}:fiboniq-deploy.tgz"
-if ($LASTEXITCODE -ne 0) { throw "scp gagal" }
-# Bila db ditimpa, hentikan bot di Pi dulu supaya fail sqlite tak sedang dibuka.
+if ($LASTEXITCODE -ne 0) { throw "scp failed" }
+# When overwriting databases, stop the bots on the Pi first so the sqlite files are not open.
 $stop = ""
 if ($WithDb) { $stop = "if [ -f $RemoteDir/docker-compose.yml ]; then (cd $RemoteDir && (docker compose stop 2>/dev/null || sudo docker compose stop)); fi; " }
 & ssh -t $target "$stop mkdir -p $RemoteDir && tar -xzf fiboniq-deploy.tgz -C $RemoteDir && rm fiboniq-deploy.tgz && bash $RemoteDir/docker/pi-setup.sh"
-if ($LASTEXITCODE -ne 0) { throw "Setup di Pi gagal (lihat output di atas)" }
+if ($LASTEXITCODE -ne 0) { throw "Setup on the Pi failed (see the output above)" }
 
 Write-Host ""
-Write-Host "Siap. Buka: http://${PiHost}:8080/positions.html  (FreqUI: http://${PiHost}:8080)"
+Write-Host "Done. Open: http://${PiHost}:8080/positions.html  (FreqUI: http://${PiHost}:8080)"

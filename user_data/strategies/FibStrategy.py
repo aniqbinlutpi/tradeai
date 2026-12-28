@@ -1,23 +1,23 @@
 """
 FibStrategy - Fibonacci retracement strategy for Freqtrade (spot + futures).
 
-Logik ringkas
--------------
-1. Cari pivot high / pivot low yang DISAHKAN (tiada lookahead):
-   pivot pada candle i hanya diketahui selepas `pivot_right` candle berlalu.
-2. Tentukan arah swing:
-   - Upswing  : pivot low berlaku DULU, kemudian pivot high  -> cari LONG
-   - Downswing: pivot high berlaku DULU, kemudian pivot low  -> cari SHORT
-3. Kira level Fibonacci daripada swing tersebut (0.382, 0.5, 0.618, 0.786).
-4. Entry LONG bila harga retrace ke level entry (default 0.618) buat kali
-   PERTAMA, candle tutup semula di atas level itu (bounce), swing belum
-   invalid (belum tembus 0.786), dan trend besar naik (close > EMA200).
-   SHORT ialah cermin (mirror) kepada logik ini.
-5. Stoploss  = level `sl_level` (default 0.786) tolak/tambah buffer ATR.
-   Take profit = swing high/low + extension `tp_extension` (default 0 = retest swing).
-6. Saiz posisi ikut risiko: rugi di stoploss ~= `risk_per_trade` x baki akaun.
+How it works
+------------
+1. Find CONFIRMED pivot highs / pivot lows (no lookahead):
+   a pivot at candle i is only known once `pivot_right` candles have passed.
+2. Determine the swing direction:
+   - Upswing  : pivot low comes FIRST, then pivot high  -> look for LONG
+   - Downswing: pivot high comes FIRST, then pivot low  -> look for SHORT
+3. Calculate the Fibonacci levels of that swing (0.382, 0.5, 0.618, 0.786).
+4. Enter LONG when price retraces to the entry level (default 0.618) for the
+   FIRST time, the candle closes back above it (bounce), the swing is not
+   invalidated (0.786 not broken), and the main trend is up (close > EMA200).
+   SHORT is the mirror image of this logic.
+5. Stoploss  = level `sl_level` (default 0.786) minus/plus an ATR buffer.
+   Take profit = swing high/low + `tp_extension` (default 0 = swing retest).
+6. Risk-based position size: loss at the stoploss ~= `risk_per_trade` x account balance.
 
-Nota: ini contoh untuk belajar/backtest, BUKAN nasihat pelaburan.
+Note: this is an example for learning/backtesting, NOT investment advice.
 """
 
 from datetime import datetime
@@ -38,9 +38,9 @@ from freqtrade.strategy import (
 
 def _extreme_since(values: np.ndarray, start_pos: np.ndarray, use_min: bool):
     """
-    Untuk setiap candle i, kira nilai min (atau max) daripada candle `start_pos[i]`
-    sehingga i. Pulangkan juga nilai yang sama TIDAK termasuk candle i
-    (untuk semak "sentuhan pertama"). Hanya guna data masa lalu.
+    For each candle i, compute the min (or max) from candle `start_pos[i]`
+    to i. Also return the same value EXCLUDING candle i
+    (for the "first touch" check). Uses past data only.
     """
     n = len(values)
     incl = np.full(n, np.nan)
@@ -67,46 +67,46 @@ class FibStrategy(IStrategy):
     INTERFACE_VERSION = 3
 
     timeframe = "1h"
-    can_short = True  # futures. Untuk spot guna FibStrategySpot (di bawah).
+    can_short = True  # futures. For spot use FibStrategySpot (below).
 
-    # Stoploss keras sebagai jaring keselamatan sahaja; stoploss sebenar
-    # ditetapkan oleh custom_stoploss pada level Fibonacci sejurus selepas fill.
+    # The hard stoploss is only a safety net; the real stoploss is set by
+    # custom_stoploss at the Fibonacci level right after the fill.
     stoploss = -0.25
     use_custom_stoploss = True
 
-    # Keluar melalui custom_exit (take profit Fib) dan stoploss, bukan ROI.
+    # Exit through custom_exit (Fib take profit) and the stoploss, not ROI.
     minimal_roi = {"0": 100}
-    use_exit_signal = True  # wajib True supaya custom_exit (TP) dipanggil
+    use_exit_signal = True  # must be True so that custom_exit (TP) is called
 
     process_only_new_candles = True
     startup_candle_count = 250
 
-    # --- Tetapan pivot (dikira dalam populate_indicators, tak di-hyperopt) ---
-    pivot_left = 10   # candle di kiri pivot
-    pivot_right = 5   # candle di kanan pivot = kelewatan pengesahan
+    # --- Pivot settings (used in populate_indicators, not hyperoptable) ---
+    pivot_left = 10   # candles to the left of the pivot
+    pivot_right = 5   # candles to the right of the pivot = confirmation delay
     ema_trend = 200
 
-    # --- Parameter yang boleh di-hyperopt ---
+    # --- Hyperoptable parameters ---
     entry_level = CategoricalParameter([0.5, 0.618], default=0.618, space="buy")
     sl_level = CategoricalParameter([0.786, 1.0], default=0.786, space="buy")
     tp_extension = CategoricalParameter([0.0, 0.272, 0.618], default=0.0, space="sell")
     min_swing_pct = DecimalParameter(0.01, 0.08, default=0.03, decimals=3, space="buy")
     atr_buffer = DecimalParameter(0.0, 1.0, default=0.25, decimals=2, space="buy")
 
-    # --- Pengurusan risiko ---
-    risk_per_trade = 0.01  # 1% baki akaun dirisikokan per trade
+    # --- Risk management ---
+    risk_per_trade = 0.01  # 1% of the account balance risked per trade
     max_leverage = 2.0
 
     # ------------------------------------------------------------------ #
-    # Indikator
+    # Indicators
     # ------------------------------------------------------------------ #
     def populate_indicators(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         df = dataframe
         L, R = self.pivot_left, self.pivot_right
         win = L + R + 1
 
-        # Pivot disahkan pada candle t jika candle (t - R) ialah high tertinggi /
-        # low terendah dalam tetingkap [t-R-L, t]. Hanya guna data <= t.
+        # A pivot is confirmed at candle t if candle (t - R) is the highest high /
+        # lowest low in the window [t-R-L, t]. Only uses data <= t.
         cand_high = df["high"].shift(R)
         cand_low = df["low"].shift(R)
         ph_confirmed = cand_high == df["high"].rolling(win).max()
@@ -123,8 +123,8 @@ class FibStrategy(IStrategy):
         df["up_swing"] = (df["pl_pos"] < df["ph_pos"]) & (df["swing_range"] > 0)
         df["down_swing"] = (df["ph_pos"] < df["pl_pos"]) & (df["swing_range"] > 0)
 
-        # Low terendah sejak pivot high (untuk upswing) dan high tertinggi
-        # sejak pivot low (untuk downswing).
+        # Lowest low since the pivot high (for upswings) and highest high
+        # since the pivot low (for downswings).
         df["min_since_ph"], df["min_since_ph_prev"] = _extreme_since(
             df["low"].to_numpy(), df["ph_pos"].to_numpy(), use_min=True
         )
@@ -138,16 +138,16 @@ class FibStrategy(IStrategy):
 
     @staticmethod
     def _fib_up(df: DataFrame, r: float) -> pd.Series:
-        """Level retracement untuk upswing (diukur turun dari swing high)."""
+        """Retracement level for an upswing (measured down from the swing high)."""
         return df["ph"] - r * df["swing_range"]
 
     @staticmethod
     def _fib_down(df: DataFrame, r: float) -> pd.Series:
-        """Level retracement untuk downswing (diukur naik dari swing low)."""
+        """Retracement level for a downswing (measured up from the swing low)."""
         return df["pl"] + r * df["swing_range"]
 
     # ------------------------------------------------------------------ #
-    # Signal entry
+    # Entry signals
     # ------------------------------------------------------------------ #
     def populate_entry_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         df = dataframe
@@ -165,11 +165,11 @@ class FibStrategy(IStrategy):
             df["up_swing"]
             & big_enough
             & (df["close"] > df["ema_trend"])
-            & (df["min_since_ph_prev"] > up_entry)   # sentuhan pertama ke zon
-            & (df["low"] <= up_entry)                # sentuh level entry
-            & (df["close"] > up_entry)               # tutup semula di atas (bounce)
-            & (df["close"] > df["open"])             # candle bullish
-            & (df["min_since_ph"] > up_invalid)      # belum tembus 0.786
+            & (df["min_since_ph_prev"] > up_entry)   # first touch of the zone
+            & (df["low"] <= up_entry)                # touches the entry level
+            & (df["close"] > up_entry)               # closes back above it (bounce)
+            & (df["close"] > df["open"])             # bullish candle
+            & (df["min_since_ph"] > up_invalid)      # 0.786 not broken yet
             & (df["close"] < df["long_tp"])
             & (df["volume"] > 0)
         )
@@ -195,18 +195,18 @@ class FibStrategy(IStrategy):
         )
         df.loc[short_cond, ["enter_short", "enter_tag"]] = (1, f"fib_{e}_short")
 
-        # Bot manual (contoh: bot scalp): tiada entry automatik, hanya force entry.
+        # Manual bot (for example a scalping bot): no automatic entries, force entry only.
         if self.config.get("manual_only", False):
             df["enter_long"] = 0
             df["enter_short"] = 0
         return df
 
     def populate_exit_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
-        # Exit diurus oleh custom_exit (TP) dan custom_stoploss (SL).
+        # Exits are handled by custom_exit (TP) and custom_stoploss (SL).
         return dataframe
 
     # ------------------------------------------------------------------ #
-    # Callback: simpan SL/TP pada saat entry, kemudian guna sepanjang trade
+    # Callbacks: store SL/TP at entry, then use them for the whole trade
     # ------------------------------------------------------------------ #
     def _last_candle(self, pair: str):
         df, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
@@ -216,7 +216,7 @@ class FibStrategy(IStrategy):
 
     @staticmethod
     def _tag_values(tag: str | None) -> dict:
-        """Baca nilai "key=nombor" daripada entry tag yang bermula dengan "manual"."""
+        """Read "key=number" values from an entry tag that starts with "manual"."""
         vals: dict[str, float] = {}
         if not tag or not tag.lower().startswith("manual"):
             return vals
@@ -232,10 +232,10 @@ class FibStrategy(IStrategy):
     @classmethod
     def _manual_levels(cls, tag: str | None, side: str, price: float | None = None):
         """
-        Entry manual (force entry) dengan SL/TP sendiri melalui entry tag,
-        contoh: "manual sl=46766.06 tp=55849.41" (pilihan: "stake=100" untuk
-        margin tetap dalam USDT, bukan saiz ikut risiko).
-        Pulangkan (sl, tp) jika sah untuk arah `side`, jika tidak (None, None).
+        Manual entry (force entry) with your own SL/TP through the entry tag,
+        for example: "manual sl=46766.06 tp=55849.41" (optional: "stake=100" for
+        a fixed margin in USDT instead of risk-based sizing).
+        Returns (sl, tp) if valid for direction `side`, otherwise (None, None).
         """
         vals = cls._tag_values(tag)
         sl, tp = vals.get("sl"), vals.get("tp")
@@ -281,7 +281,7 @@ class FibStrategy(IStrategy):
     ) -> float | None:
         sl = trade.get_custom_data("sl")
         if not sl:
-            return None  # kekalkan stoploss sedia ada
+            return None  # keep the existing stoploss
         return stoploss_from_absolute(
             sl, current_rate, is_short=trade.is_short, leverage=trade.leverage
         )
@@ -317,7 +317,7 @@ class FibStrategy(IStrategy):
         side: str,
         **kwargs,
     ) -> float:
-        """Saiz posisi supaya rugi di stoploss ~= risk_per_trade x baki."""
+        """Size the position so that the loss at the stoploss ~= risk_per_trade x balance."""
         fixed = self._tag_values(entry_tag).get("stake")
         if fixed and fixed > 0:
             stake = min(fixed, max_stake)
@@ -326,7 +326,7 @@ class FibStrategy(IStrategy):
             return stake
         margin = self.config.get("trade_margin_usdt")
         if margin and margin > 0:
-            # Margin tetap setiap trade (config "trade_margin_usdt").
+            # Fixed margin per trade (config "trade_margin_usdt").
             stake = min(float(margin), max_stake)
             if min_stake is not None and stake < min_stake:
                 return 0
@@ -346,7 +346,7 @@ class FibStrategy(IStrategy):
         stake = wallet * self.risk_per_trade / (sl_dist * leverage)
         stake = min(stake, max_stake)
         if min_stake is not None and stake < min_stake:
-            return 0  # posisi terlalu kecil, langkau trade
+            return 0  # position too small, skip the trade
         return stake
 
     def leverage(
@@ -364,6 +364,6 @@ class FibStrategy(IStrategy):
 
 
 class FibStrategySpot(FibStrategy):
-    """Versi spot: long sahaja, tiada leverage."""
+    """Spot version: long only, no leverage."""
 
     can_short = False

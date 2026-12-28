@@ -1,30 +1,30 @@
 """
-FibOTE - setup Fibonacci custom (TradingView) pengguna, untuk Freqtrade spot + futures.
+FibOTE - custom Fibonacci (TradingView) setup for Freqtrade spot + futures.
 
-Level Fib (sama seperti alat TradingView pengguna):
+Fib levels (same as the TradingView tool):
     1      = swing low  (long)  / swing high (short)  -> stoploss
-    0.79   = bawah zon OTE
-    0.705  = atas zon OTE                              -> entry (limit order)
-    0.62, 0.5                                          -> rujukan
+    0.79   = bottom of the OTE zone
+    0.705  = top of the OTE zone                       -> entry (limit order)
+    0.62, 0.5                                          -> reference
     0      = swing high (long)  / swing low  (short)
-   -0.27   = extension                                 -> TP separa (pilihan)
-   -1      = extension (0 + 1x julat swing)            -> take profit
+   -0.27   = extension                                 -> partial TP (optional)
+   -1      = extension (0 + 1x swing range)            -> take profit
 
-Aliran (LONG; SHORT ialah cermin):
-  1. Swing naik disahkan: pivot low DULU, kemudian pivot high (tiada lookahead:
-     pivot hanya diketahui selepas `pivot_right` candle).
-  2. Pilihan BOS: pivot high mesti lebih tinggi dari pivot high sebelumnya.
-  3. Swing cukup besar: julat >= `min_swing_atr` x ATR.
-  4. Selagi harga belum sentuh 0.705 dan belum buat high baru melepasi level 0,
-     setup "armed": limit BUY diletak di 0.705 untuk candle seterusnya
-     (dibatalkan selepas 1 candle dan diletak semula jika masih armed).
-  5. SL = level 1 - buffer ATR.
-     exit_mode "thirds" (cara pengguna): 1/3 di level 0, 1/3 di -0.27, baki di -1.
-     exit_mode "full": semua di -1.
-     Pilihan `be_after_tp1`: alih SL ke harga entry selepas TP1.
-  6. Saiz posisi: rugi di SL ~= `risk_per_trade` x baki akaun.
+Flow (LONG; SHORT is the mirror image):
+  1. Upswing confirmed: pivot low FIRST, then pivot high (no lookahead:
+     a pivot is only known `pivot_right` candles later).
+  2. Optional BOS: the pivot high must be higher than the previous pivot high.
+  3. Swing is large enough: range >= `min_swing_atr` x ATR.
+  4. While price has not touched 0.705 and has not made a new high beyond level 0,
+     the setup is "armed": a BUY limit is placed at 0.705 for the next candle
+     (cancelled after 1 candle and placed again if still armed).
+  5. SL = level 1 - ATR buffer.
+     exit_mode "thirds" (default): 1/3 at level 0, 1/3 at -0.27, the rest at -1.
+     exit_mode "full": everything at -1.
+     Option `be_after_tp1`: move SL to the entry price after TP1.
+  6. Position size: loss at SL ~= `risk_per_trade` x account balance.
 
-Untuk belajar/backtest sahaja, BUKAN nasihat pelaburan.
+For learning/backtesting only, NOT investment advice.
 """
 
 from datetime import datetime
@@ -46,7 +46,7 @@ from freqtrade.strategy import (
 
 
 def _extreme_since(values: np.ndarray, start_pos: np.ndarray, use_min: bool) -> np.ndarray:
-    """Min/max `values` dari candle start_pos[i] hingga i (termasuk i). Data lepas sahaja."""
+    """Min/max of `values` from candle start_pos[i] to i (inclusive). Past data only."""
     n = len(values)
     out = np.full(n, np.nan)
     pick = min if use_min else max
@@ -67,7 +67,7 @@ def _extreme_since(values: np.ndarray, start_pos: np.ndarray, use_min: bool) -> 
 
 
 def _prev_pivot(pivot_vals: pd.Series) -> pd.Series:
-    """Nilai pivot SEBELUM pivot terkini (untuk semak BOS), di-ffill."""
+    """Value of the pivot BEFORE the latest one (for the BOS check), forward-filled."""
     confirmed = pivot_vals.dropna()
     return confirmed.shift(1).reindex(pivot_vals.index).ffill()
 
@@ -76,14 +76,14 @@ class FibOTE(IStrategy):
     INTERFACE_VERSION = 3
 
     timeframe = "30m"
-    can_short = True  # futures; spot guna FibOTESpot
+    can_short = True  # futures; for spot use FibOTESpot
 
-    stoploss = -0.30  # jaring keselamatan; SL sebenar = level 1 (custom_stoploss)
+    stoploss = -0.30  # safety net; the real SL = level 1 (custom_stoploss)
     use_custom_stoploss = True
-    use_exit_signal = True  # wajib True supaya custom_exit dipanggil
+    use_exit_signal = True  # must be True so that custom_exit is called
     minimal_roi = {"0": 100}
-    position_adjustment_enable = True  # untuk TP separa (jika partial_frac > 0)
-    max_entry_position_adjustment = 0  # tiada DCA / tambah posisi
+    position_adjustment_enable = True  # for partial TPs (exit_mode "thirds")
+    max_entry_position_adjustment = 0  # no DCA / adding to positions
 
     process_only_new_candles = True
     startup_candle_count = 250
@@ -91,7 +91,7 @@ class FibOTE(IStrategy):
     pivot_left = 10
     pivot_right = 5
 
-    # --- Level Fib (default = setup TradingView pengguna) ---
+    # --- Fib levels (default = the TradingView setup) ---
     entry_level = CategoricalParameter([0.62, 0.705, 0.79], default=0.705, space="buy")
     sl_level = CategoricalParameter([0.79, 1.0], default=1.0, space="buy")
     sl_atr_buffer = DecimalParameter(0.0, 0.5, default=0.1, decimals=2, space="buy")
@@ -101,14 +101,14 @@ class FibOTE(IStrategy):
     exit_mode = CategoricalParameter(["thirds", "full"], default="thirds", space="sell")
     be_after_tp1 = BooleanParameter(default=False, space="sell")
 
-    # --- Penapis swing ---
+    # --- Swing filters ---
     min_swing_atr = DecimalParameter(1.0, 8.0, default=3.0, decimals=1, space="buy")
-    # Jarak entry->SL minimum (% harga). Swing kecil = fee makan sebahagian besar R.
+    # Minimum entry->SL distance (% of price). On small swings, fees eat a large part of R.
     min_risk_pct = DecimalParameter(0.0, 0.02, default=0.0, decimals=4, space="buy")
     require_bos = BooleanParameter(default=True, space="buy")
     use_trend_filter = BooleanParameter(default=False, space="buy")
 
-    # --- Risiko ---
+    # --- Risk ---
     risk_per_trade = 0.01
     max_leverage = 2.0
 
@@ -153,7 +153,7 @@ class FibOTE(IStrategy):
         trend = self.use_trend_filter.value
         bos = self.require_bos.value
 
-        # ---------- LONG: level diukur turun dari swing high (0) ke swing low (1) ----------
+        # ---------- LONG: levels measured down from swing high (0) to swing low (1) ----------
         df["long_entry"] = df["ph"] - e * rng
         df["long_sl"] = df["ph"] - s * rng - buf
         df["long_tp"] = df["ph"] + self.tp_ext.value * rng
@@ -165,14 +165,14 @@ class FibOTE(IStrategy):
             & ((df["long_entry"] - df["long_sl"]) >= min_risk * df["long_entry"])
             & big
             & ((df["ph"] > df["prev_ph"]) if bos else True)
-            & (df["max_since_ph"] <= df["ph"])          # belum buat high baru
-            & (df["min_since_ph"] > df["long_entry"])   # zon OTE belum disentuh
+            & (df["max_since_ph"] <= df["ph"])          # no new high yet
+            & (df["min_since_ph"] > df["long_entry"])   # OTE zone not touched yet
             & ((df["close"] > df["ema_trend"]) if trend else True)
             & (df["volume"] > 0)
         )
         df.loc[long_armed, ["enter_long", "enter_tag"]] = (1, f"ote_{e}_long")
 
-        # ---------- SHORT: cermin ----------
+        # ---------- SHORT: mirror ----------
         df["short_entry"] = df["pl"] + e * rng
         df["short_sl"] = df["pl"] + s * rng + buf
         df["short_tp"] = df["pl"] - self.tp_ext.value * rng
@@ -216,7 +216,7 @@ class FibOTE(IStrategy):
     def check_entry_timeout(
         self, pair: str, trade: Trade, order: Order, current_time: datetime, **kwargs
     ) -> bool:
-        # Limit hanya sah untuk 1 candle; candle berikutnya diletak semula jika masih armed.
+        # The limit is valid for 1 candle only; it is placed again on the next one if still armed.
         age = (current_time - order.order_date_utc).total_seconds()
         return age >= timeframe_to_seconds(self.timeframe)
 
@@ -281,7 +281,7 @@ class FibOTE(IStrategy):
         current_exit_profit: float,
         **kwargs,
     ):
-        # exit_mode "thirds": 1/3 di level 0, 1/3 di -0.27 (baki 1/3 di -1 oleh custom_exit)
+        # exit_mode "thirds": 1/3 at level 0, 1/3 at -0.27 (last 1/3 at -1 via custom_exit)
         if self.exit_mode.value != "thirds" or trade.has_open_orders:
             return None
         n = trade.nr_of_successful_exits
@@ -293,12 +293,12 @@ class FibOTE(IStrategy):
             return None
         hit = current_rate <= lvl if trade.is_short else current_rate >= lvl
         if not hit:
-            # Backtest Freqtrade panggil fungsi ni dengan harga OPEN sahaja; semak juga
-            # sama ada candle tertutup terakhir (selepas entry) sudah sentuh level.
+            # Freqtrade backtests call this function with the OPEN price only; also check
+            # whether the last closed candle (after entry) already touched the level.
             c = self._last_candle(trade.pair)
             if c is not None and c["date"] >= trade.open_date_utc:
                 hit = c["low"] <= lvl if trade.is_short else c["high"] >= lvl
-        # trade.stake_amount = baki posisi; 1/2 daripada baki 2/3 = 1/3 posisi asal
+        # trade.stake_amount = remaining position; 1/2 of the remaining 2/3 = 1/3 of the original
         return (-(trade.stake_amount * frac), tag) if hit else None
 
     def custom_stake_amount(
@@ -350,55 +350,55 @@ class FibOTESpot(FibOTE):
     can_short = False
 
 
-# --- Variasi untuk perbandingan backtest (Freqtrade pilih ikut nama kelas) ---
+# --- Variants for backtest comparison (Freqtrade selects by class name) ---
 class FibOTE_BE(FibOTE):
-    """SL dialih ke breakeven selepas TP1 (level 0)."""
+    """SL moves to breakeven after TP1 (level 0)."""
 
     be_after_tp1 = BooleanParameter(default=True, space="sell")
 
 
 class FibOTE_E62(FibOTE):
-    """Entry di 0.62."""
+    """Entry at 0.62."""
 
     entry_level = CategoricalParameter([0.62, 0.705, 0.79], default=0.62, space="buy")
 
 
 class FibOTE_E79(FibOTE):
-    """Entry di 0.79."""
+    """Entry at 0.79."""
 
     entry_level = CategoricalParameter([0.62, 0.705, 0.79], default=0.79, space="buy")
 
 
 class FibOTE_Full(FibOTE):
-    """Tutup semua di -1 (tiada TP separa)."""
+    """Close everything at -1 (no partial TP)."""
 
     exit_mode = CategoricalParameter(["thirds", "full"], default="full", space="sell")
 
 
 class FibOTE_DCA(FibOTE):
     """
-    Scalp DCA 3 layer ikut setup Fib pengguna (1m / 5m, timeframe dari config).
+    3-layer DCA scalp based on the Fib setup (1m / 5m, timeframe from the config).
 
-    - Syarat: breakout structure (BOS) sahaja, tiada penapis EMA200.
-    - Entry 3 layer sama saiz: 0.62 (limit pertama), kemudian 0.705 dan 0.79
-      ditambah bila harga sampai level tu (selagi belum ada TP).
-    - SL = level 1 (swing low/high) - buffer ATR, untuk semua layer.
-    - Exit "thirds": 1/3 di level 0, 1/3 di -0.27, baki di -1.
-    - Saiz: kalau KETIGA-TIGA layer fill dan kena SL, rugi ~= risk_per_trade x baki.
-    - Leverage maksimum: "strategy_max_leverage" dalam config (default 10).
+    - Condition: break of structure (BOS) only, no EMA200 filter.
+    - 3 equal-sized entry layers: 0.62 (first limit), then 0.705 and 0.79
+      added when price reaches them (as long as no TP has been hit).
+    - SL = level 1 (swing low/high) - ATR buffer, for all layers.
+    - "thirds" exit: 1/3 at level 0, 1/3 at -0.27, the rest at -1.
+    - Size: if ALL THREE layers fill and SL is hit, loss ~= risk_per_trade x balance.
+    - Maximum leverage: "strategy_max_leverage" in the config (default 10).
     """
 
     entry_level = CategoricalParameter([0.62, 0.705, 0.79], default=0.62, space="buy")
     use_trend_filter = BooleanParameter(default=False, space="buy")
     require_bos = BooleanParameter(default=True, space="buy")
-    max_entry_position_adjustment = 2  # 2 layer tambahan
+    max_entry_position_adjustment = 2  # 2 extra layers
     dca_levels = (0.62, 0.705, 0.79)
 
     def _manual_fib(self, tag: str | None, side: str) -> dict | None:
         """
-        Entry manual ikut Fib pengguna: tag "manual f1=61.46 f0=59.51".
-        f1 = level 1 (swing low untuk long / swing high untuk short), f0 = level 0.
-        Pulangkan semua level (l1, l2, l3, sl, tp1, tp2, tp) atau None.
+        Manual entry from your own Fib: tag "manual f1=61.46 f0=59.51".
+        f1 = level 1 (swing low for long / swing high for short), f0 = level 0.
+        Returns all levels (l1, l2, l3, sl, tp1, tp2, tp) or None.
         """
         if not tag or not tag.lower().startswith("manual"):
             return None
@@ -417,7 +417,7 @@ class FibOTE_DCA(FibOTE):
             return None
         if side == "short" and not f1 > f0:
             return None
-        rng = f0 - f1  # positif untuk long, negatif untuk short
+        rng = f0 - f1  # positive for long, negative for short
 
         def lvl(x: float) -> float:
             return f0 - x * rng
@@ -436,7 +436,7 @@ class FibOTE_DCA(FibOTE):
     def check_entry_timeout(
         self, pair: str, trade: Trade, order: Order, current_time: datetime, **kwargs
     ) -> bool:
-        # Order manual kekal sampai unfilledtimeout (config); auto = 1 candle.
+        # Manual orders stay until unfilledtimeout (config); automatic ones = 1 candle.
         if self._manual_fib(trade.enter_tag, "short" if trade.is_short else "long"):
             return False
         return super().check_entry_timeout(pair, trade, order, current_time, **kwargs)
@@ -465,10 +465,10 @@ class FibOTE_DCA(FibOTE):
         side: str,
         **kwargs,
     ) -> float:
-        """Stake untuk SATU layer (1/3 daripada risiko penuh)."""
+        """Stake for ONE layer (1/3 of the full risk)."""
         margin = self.config.get("trade_margin_usdt")
         if margin and margin > 0:
-            # Margin tetap setiap trade, dibahagi sama rata ke semua layer DCA.
+            # Fixed margin per trade, split equally across all DCA layers.
             stake = min(float(margin) / len(self.dca_levels), max_stake)
             return 0 if (min_stake is not None and stake < min_stake) else stake
         m = self._manual_fib(entry_tag, side)
@@ -508,7 +508,7 @@ class FibOTE_DCA(FibOTE):
             return super().custom_entry_price(
                 pair, trade, current_time, proposed_rate, entry_tag, side, **kwargs
             )
-        # Layer tambahan: limit di level layer, atau harga semasa jika dah lepas level.
+        # Extra layers: limit at the layer's level, or the current price if already past it.
         key = "l2" if trade.nr_of_successful_entries <= 1 else "l3"
         lvl = trade.get_custom_data(key)
         if not lvl:
@@ -561,7 +561,7 @@ class FibOTE_DCA(FibOTE):
                 short = trade.is_short
                 hit = current_rate >= lvl if short else current_rate <= lvl
                 if not hit:
-                    # Backtest: semak juga candle tertutup terakhir selepas entry.
+                    # Backtest: also check the last closed candle after entry.
                     c = self._last_candle(trade.pair)
                     if c is not None and c["date"] >= trade.open_date_utc:
                         hit = c["high"] >= lvl if short else c["low"] <= lvl
@@ -599,12 +599,12 @@ class FibOTE_DCA(FibOTE):
 
 class Fiboniq(FibOTE_DCA):
     """
-    "Fiboniq": setup pengguna. Bila nampak breakout structure (BOS), terus
-    tarik Fib dan letak limit entry 0.62 (long atau short), dengan SL di level 1
-    dan TP di 0 / -0.27 / -1. Layer DCA 0.705 dan 0.79 ditambah bila harga sampai.
+    "Fiboniq" setup. On a break of structure (BOS), draw the Fib right away
+    and place a limit entry at 0.62 (long or short), with SL at level 1 and
+    TP at 0 / -0.27 / -1. DCA layers at 0.705 and 0.79 are added when price gets there.
 
-    Beza dengan FibOTE_DCA: limit entry KEKAL selagi setup masih sah (level
-    sama dan belum invalid), bukan dibatalkan setiap candle.
+    Difference from FibOTE_DCA: the limit entry STAYS while the setup is valid
+    (same levels, not invalidated) instead of being cancelled every candle.
     """
 
     def populate_entry_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
@@ -618,9 +618,9 @@ class Fiboniq(FibOTE_DCA):
     ) -> bool:
         side = "short" if trade.is_short else "long"
         if self._manual_fib(trade.enter_tag, side):
-            return False  # manual: ikut unfilledtimeout config
+            return False  # manual: follow unfilledtimeout in the config
         if trade.nr_of_successful_entries >= 1:
-            # layer DCA: ikut peraturan asal (1 candle)
+            # DCA layer: keep the original rule (1 candle)
             return super().check_entry_timeout(pair, trade, order, current_time, **kwargs)
         c = self._last_candle(pair)
         if c is None:
@@ -628,6 +628,6 @@ class Fiboniq(FibOTE_DCA):
         entry = c.get(f"{side}_entry")
         armed = c.get(f"enter_{side}") == 1
         if not armed or entry is None or pd.isna(entry):
-            return True  # setup dah tak sah (high/low baru atau zon dah disentuh)
+            return True  # setup no longer valid (new high/low, or the zone was touched)
         px = order.safe_price
-        return abs(entry - px) > 1e-4 * px  # level berubah: batal, diletak semula
+        return abs(entry - px) > 1e-4 * px  # level changed: cancel, then place again

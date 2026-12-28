@@ -1,17 +1,17 @@
 """
-Statistik BULANAN daripada hasil backtest.
+MONTHLY statistics from backtest results.
 
-  # Saham (CSV dari scripts/stock_backtest.py)
+  # Stocks (CSV from scripts/stock_backtest.py)
   python scripts/monthly_stats.py results/stock_trades_5min_ote.csv
 
-  # Crypto: beri folder hasil Freqtrade -> ambil keputusan TERKINI bagi setiap strategi+timeframe
+  # Crypto: pass the Freqtrade results folder -> uses the LATEST result for each strategy+timeframe
   python scripts/monthly_stats.py user_data/backtest_results --by pair
-  # (boleh tapis: --only FibOTE_BE)
+  # (can be filtered: --only FibOTE_BE)
 
-Lajur output setiap bulan:
-  trades, win%    : bilangan trade & % trade yang untung (trade ditutup dalam bulan tu)
-  total_R / profit: jumlah keuntungan bulan tu (saham: R; crypto: % modal permulaan)
-  bulan_untung    : True jika jumlah bulan tu positif
+Output columns for each month:
+  trades, win%    : number of trades & % of winning trades (trades closed in that month)
+  pnl             : total profit for the month (stocks: R; crypto: % of starting capital)
+  profitable      : True if the month's total is positive
 """
 
 import argparse
@@ -40,18 +40,18 @@ def load(path: Path) -> tuple[pd.DataFrame, str]:
     t["win"] = t["profit_abs"] > 0
     t["pnl"] = 100 * t["profit_abs"] / start_bal
     t["group"] = t["pair"]
-    return t, "% modal"
+    return t, "% capital"
 
 
 def expand(paths: list[Path], only: list[str] | None) -> list[tuple[Path, str]]:
-    """Folder Freqtrade -> [(zip, 'Strategi_TF')] terkini bagi setiap strategi+timeframe."""
+    """Freqtrade folder -> [(zip, 'Strategy_TF')] latest for each strategy+timeframe."""
     out: list[tuple[Path, str]] = []
     for p in paths:
         if not p.is_dir():
             out.append((p, p.stem))
             continue
         latest: dict[str, Path] = {}
-        for meta in sorted(p.glob("backtest-result-*.meta.json")):  # nama ikut masa -> terakhir menang
+        for meta in sorted(p.glob("backtest-result-*.meta.json")):  # names sort by time -> last one wins
             for strat, info in json.loads(meta.read_text()).items():
                 if only and strat not in only:
                     continue
@@ -66,25 +66,25 @@ def monthly(t: pd.DataFrame) -> pd.DataFrame:
     m = t.groupby("month").agg(trades=("win", "size"), wins=("win", "sum"), pnl=("pnl", "sum"))
     m["win%"] = (100 * m["wins"] / m["trades"]).round(1)
     m["pnl"] = m["pnl"].round(2)
-    m["bulan_untung"] = m["pnl"] > 0
+    m["profitable"] = m["pnl"] > 0
     return m.drop(columns="wins")
 
 
 def report(t: pd.DataFrame, unit: str, label: str, show_table: bool) -> dict:
     m = monthly(t)
     if show_table:
-        print(f"\n=== {label}: setiap bulan (pnl dalam {unit}) ===")
+        print(f"\n=== {label}: every month (pnl in {unit}) ===")
         print(m.to_string())
     return {
-        "kumpulan": label,
-        "bulan": len(m),
-        "trade/bulan": round(m["trades"].mean(), 1),
-        "purata win%/bulan": round(m["win%"].mean(), 1),
-        "median win%/bulan": round(m["win%"].median(), 1),
-        "% bulan untung": round(100 * m["bulan_untung"].mean(), 1),
-        f"purata pnl/bulan ({unit})": round(m["pnl"].mean(), 2),
-        f"bulan terbaik ({unit})": m["pnl"].max(),
-        f"bulan terburuk ({unit})": m["pnl"].min(),
+        "group": label,
+        "months": len(m),
+        "trades/month": round(m["trades"].mean(), 1),
+        "avg win%/month": round(m["win%"].mean(), 1),
+        "median win%/month": round(m["win%"].median(), 1),
+        "% profitable months": round(100 * m["profitable"].mean(), 1),
+        f"avg pnl/month ({unit})": round(m["pnl"].mean(), 2),
+        f"best month ({unit})": m["pnl"].max(),
+        f"worst month ({unit})": m["pnl"].min(),
     }
 
 
@@ -92,16 +92,16 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", nargs="+", type=Path)
     p.add_argument("--by", choices=["none", "pair", "side"], default="none",
-                   help="Pecahan tambahan: ikut pair/ticker atau long/short")
-    p.add_argument("--since", help="Hanya trade selepas tarikh ni, cth 2020-01-01")
-    p.add_argument("--table", action="store_true", help="Tunjuk jadual setiap bulan")
-    p.add_argument("--only", nargs="*", help="Hanya strategi ini (untuk folder Freqtrade)")
+                   help="Extra breakdown: by pair/ticker or long/short")
+    p.add_argument("--since", help="Only trades after this date, e.g. 2020-01-01")
+    p.add_argument("--table", action="store_true", help="Show the table for every month")
+    p.add_argument("--only", nargs="*", help="Only these strategies (for a Freqtrade folder)")
     a = p.parse_args()
 
     rows = []
     for f, label in expand(a.files, a.only):
         if not f.exists():
-            print(f"Tiada fail: {f}", file=sys.stderr)
+            print(f"File not found: {f}", file=sys.stderr)
             continue
         t, unit = load(f)
         if a.since:
