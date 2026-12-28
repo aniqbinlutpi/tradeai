@@ -3,17 +3,17 @@ Hantar bot ke Raspberry Pi (atau mana-mana server Linux) melalui Tailscale, kemu
 hidupkan dengan Docker.
 
 Kali pertama (pindah trade yang sedang jalan dari PC ni):
-  powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -User <user-pi> -WithDb
+  powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <nama-pi> -User <user-pi> -WithDb
 
 Kemas kini strategi/config/dashboard sahaja (db di Pi tak disentuh):
-  powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -User <user-pi>
+  powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <nama-pi> -User <user-pi>
 
 -WithDb  : matikan bot di PC ni, salin trade (sqlite) ke Pi. Db sedia ada di Pi DITIMPA.
 -StageOnly : sediakan fail sahaja (tiada ssh), untuk semakan.
 ssh/scp akan minta password Pi (kecuali Tailscale SSH atau kunci SSH dah diset).
 #>
 param(
-    [string]$PiHost = "aniqserver",
+    [string]$PiHost = "raspberrypi",
     [string]$User,
     [string]$RemoteDir = "fiboniq",
     [switch]$WithDb,

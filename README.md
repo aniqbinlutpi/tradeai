@@ -155,11 +155,11 @@ Tailscale aktif di Pi dan PC ni. SSD melalui USB lebih tahan daripada SD card.
 
 Kali pertama (matikan bot di PC, pindah semua trade dan order yang sedang jalan ke Pi):
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -User <user-pi> -WithDb
+powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <nama-pi> -User <user-pi> -WithDb
 ```
 Kemas kini strategi/config/dashboard kemudian (trade di Pi kekal):
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -User <user-pi>
+powershell -ExecutionPolicy Bypass -File scripts\deploy-pi.ps1 -PiHost <nama-pi> -User <user-pi>
 ```
 Skrip ni:
 1. (`-WithDb`) matikan bot di PC, salin db ke `user_data/db/` (swing-1h, fiboniq-5m/3m/15m).
@@ -168,8 +168,8 @@ Skrip ni:
 4. Jalankan `docker/pi-setup.sh` di Pi: pasang Docker jika belum ada, bina imej, hidupkan 4 bekas (`restart: unless-stopped`, jadi hidup semula lepas Pi reboot).
 
 Selepas tu buka dari mana-mana peranti dalam Tailscale:
-- Fiboniq Desk: `http://aniqserver:8080/positions.html`
-- FreqUI: `http://aniqserver:8080` (tambah bot `http://aniqserver:8081`, `:8082`, `:8083`)
+- Fiboniq Desk: `http://raspberrypi:8080/positions.html`
+- FreqUI: `http://raspberrypi:8080` (tambah bot `http://raspberrypi:8081`, `:8082`, `:8083`)
 
 Arahan berguna di Pi (dalam `~/fiboniq`): `docker compose ps`, `docker compose logs -f fiboniq-5m`,
 `docker compose restart`, `docker compose down`. Log bot juga ada dalam `user_data/logs/`.
