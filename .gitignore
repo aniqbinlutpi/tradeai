@@ -1,0 +1,40 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Data & hasil
+data/
+results/
+user_data/data/
+user_data/backtest_results/
+user_data/hyperopt_results/
+user_data/logs/
+user_data/plot/
+user_data/freqaimodels/
+user_data/db/
+*.sqlite
+*.sqlite-*
+*.log
+
+# Rahsia
+.env
+.env.*
+config.private.json
+config.server.json
+
+# Pakej deploy & sampah OS/editor
+*.tgz
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Fail sampel Freqtrade (dijana oleh `freqtrade create-userdir`)
+user_data/strategies/sample_strategy.py
+user_data/hyperopts/sample_hyperopt_loss.py
+user_data/notebooks/strategy_analysis_example.ipynb
+
+# Setting tempatan Claude Code
+.claude/settings.local.json

@@ -1,0 +1,24 @@
+{
+  "bot_name": "fiboniq-15m",
+  "strategy": "Fiboniq",
+  "timeframe": "15m",
+  "strategy_max_leverage": 10,
+  "max_open_trades": 5,
+  "dry_run": true,
+  "dry_run_wallet": 1000,
+  "db_url": "sqlite:///tradesv3.fiboniq15m.dryrun.sqlite",
+  "force_entry_enable": true,
+  "unfilledtimeout": {
+    "entry": 720,
+    "exit": 10,
+    "exit_timeout_count": 0,
+    "unit": "minutes"
+  },
+  "api_server": {
+    "listen_port": 8083
+  },
+  "custom_price_max_distance_ratio": 0.15,
+  "internals": {
+    "process_throttle_secs": 2
+  }
+}

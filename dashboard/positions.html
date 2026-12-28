@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiboniq Desk</title>
+<style>
+  :root {
+    --bg: #0e1014; --panel: #161920; --panel2: #1d2129; --line: #272c36;
+    --text: #e9ebef; --muted: #8b919d; --green: #26b37f; --red: #ef4d5f;
+    --amber: #e3b341; --blue: #4c8dff; --orange: #ff8a3d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .num { font-variant-numeric: tabular-nums; }
+  .up { color: var(--green); } .down { color: var(--red); } .muted { color: var(--muted); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+           border-bottom: 1px solid var(--line); padding: 10px 16px;
+           display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 700; letter-spacing: .2px; }
+  header .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line);
+                border-radius: 4px; padding: 1px 6px; }
+  .bots { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+         background: var(--muted); margin-right: 4px; vertical-align: 1px; }
+  .dot.on { background: var(--green); } .dot.off { background: var(--red); }
+  .summary { margin-left: auto; display: flex; gap: 22px; }
+  .summary div span { display: block; font-size: 11px; color: var(--muted); }
+  .summary div b { font-size: 15px; }
+  main { display: grid; grid-template-columns: minmax(340px, 480px) 1fr; gap: 12px;
+         padding: 12px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .summary { margin-left: 0; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .tabs { display: flex; gap: 22px; padding: 12px 14px 0; border-bottom: 1px solid var(--line); }
+  .tabs button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 15px;
+                 padding: 0 0 10px; cursor: pointer; border-bottom: 2px solid transparent; }
+  .tabs button.active { color: var(--text); border-bottom-color: var(--amber); }
+  .filter { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .chip { background: var(--panel2); border: 1px solid var(--line); color: var(--muted);
+          border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
+  .chip.active { color: var(--text); border-color: var(--amber); }
+  .list { max-height: calc(100vh - 190px); overflow-y: auto; }
+  .card { padding: 14px; border-bottom: 1px solid var(--line); }
+  .card:last-child { border-bottom: 0; }
+  .card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .side { font-size: 12px; font-weight: 700; border-radius: 3px; padding: 1px 6px; color: #fff; }
+  .side.long { background: var(--green); } .side.short { background: var(--red); }
+  .pair { font-size: 16px; font-weight: 700; }
+  .badge { font-size: 12px; color: var(--muted); }
+  .botchip { margin-left: auto; font-size: 11px; color: var(--muted); background: var(--panel2);
+             border-radius: 3px; padding: 1px 6px; }
+  .pnl-row { display: flex; justify-content: space-between; align-items: end; margin-bottom: 10px; }
+  .lbl { font-size: 12px; color: var(--muted); }
+  .pnl { font-size: 24px; font-weight: 600; }
+  .roe { font-size: 20px; font-weight: 600; text-align: right; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; row-gap: 8px; column-gap: 8px; }
+  .grid div:nth-child(3n) { text-align: right; }
+  .grid b { display: block; font-weight: 500; font-size: 14px; }
+  .levels { margin-top: 10px; padding: 8px 10px; background: var(--panel2); border-radius: 6px;
+            font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .levels .hit { text-decoration: line-through; opacity: .6; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+         border-radius: 6px; padding: 8px 6px; font: inherit; font-size: 13px; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .btn.danger:hover { border-color: var(--red); color: var(--red); }
+  .empty { padding: 40px 14px; text-align: center; color: var(--muted); }
+  .hist { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; }
+  .chart-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; flex-wrap: wrap;
+                border-bottom: 1px solid var(--line); }
+  .chart-head select { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+                       border-radius: 4px; padding: 4px 6px; font: inherit; font-weight: 700; }
+  .tfs button { background: none; border: 0; color: var(--muted); font: inherit; padding: 2px 6px;
+                cursor: pointer; border-radius: 3px; }
+  .tfs button.active { color: var(--text); background: var(--panel2); }
+  .ohlc { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .legend { display: flex; gap: 12px; padding: 6px 12px; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 14px; height: 0; border-top: 2px solid; margin-right: 4px; vertical-align: 3px; }
+  #chartWrap { position: relative; height: 460px; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .login { max-width: 360px; margin: 12vh auto; padding: 22px; }
+  .login h2 { margin: 0 0 4px; font-size: 18px; }
+  .login p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+  .login label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  .login input { width: 100%; background: var(--panel2); border: 1px solid var(--line); color: var(--text);
+                 border-radius: 6px; padding: 9px 10px; font: inherit; }
+  .login .btn { width: 100%; margin-top: 16px; background: var(--amber); color: #111; border: 0; font-weight: 700; }
+  .err { color: var(--red); font-size: 12px; margin-top: 10px; min-height: 16px; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--panel2);
+           border: 1px solid var(--line); padding: 8px 14px; border-radius: 6px; font-size: 13px; display: none; }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="panel login" hidden>
+  <h2>Fiboniq Desk</h2>
+  <p>Log masuk dengan username dan password API bot (dari <code>config.private.json</code>).
+     Disimpan dalam browser ni sahaja.</p>
+  <form id="loginForm">
+    <label for="u">Username</label><input id="u" autocomplete="username" required>
+    <label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required>
+    <button class="btn" type="submit">Masuk</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+</div>
+
+<div id="appView" hidden>
+  <header>
+    <h1>Fiboniq Desk</h1><span class="tag">DRY-RUN · duit palsu</span>
+    <div class="bots" id="botStatus"></div>
+    <div class="summary">
+      <div><span>Jumlah baki (USDT)</span><b class="num" id="sumBal">–</b></div>
+      <div><span>Unrealized PNL</span><b class="num" id="sumUpnl">–</b></div>
+      <div><span>Realized PNL</span><b class="num" id="sumRpnl">–</b></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div class="tabs">
+        <button data-tab="pos" class="active">Positions (<span id="nPos">0</span>)</button>
+        <button data-tab="ord">Open Orders (<span id="nOrd">0</span>)</button>
+        <button data-tab="his">History</button>
+      </div>
+      <div class="filter" id="botFilter"></div>
+      <div class="list" id="list"></div>
+    </section>
+
+    <section class="panel">
+      <div class="chart-head">
+        <select id="pairSel"></select>
+        <span class="badge">Perpetual</span>
+        <span class="tfs" id="tfs"></span>
+        <span class="ohlc num" id="ohlc"></span>
+      </div>
+      <div class="legend">
+        <span><i style="border-color:var(--amber)"></i>Entry</span>
+        <span><i style="border-color:var(--red)"></i>SL</span>
+        <span><i style="border-color:var(--green);border-top-style:dashed"></i>TP</span>
+        <span><i style="border-color:var(--blue);border-top-style:dashed"></i>Limit / DCA</span>
+        <span><i style="border-color:var(--orange);border-top-style:dotted"></i>Liq.</span>
+        <span><i style="border-color:#c9a227"></i>MA20</span>
+        <span><i style="border-color:#a066ff"></i>MA50</span>
+      </div>
+      <div id="chartWrap"><canvas id="chart"></canvas></div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const host = location.hostname;
+const BOTS = [
+  { name: "swing-1h",    tf: "1h",  url: location.origin },
+  { name: "fiboniq-5m",  tf: "5m",  url: `${location.protocol}//${host}:8081` },
+  { name: "fiboniq-3m",  tf: "3m",  url: `${location.protocol}//${host}:8082` },
+  { name: "fiboniq-15m", tf: "15m", url: `${location.protocol}//${host}:8083` },
+];
+const PAIRS = ["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT"];
+const TFS = [["1m","1m"],["3m","3m"],["5m","5m"],["15m","15m"],["1h","1H"],["4h","4H"]];
+const AUTH_KEY = "fiboniqDeskAuth";
+
+const state = {
+  auth: localStorage.getItem(AUTH_KEY),
+  tab: "pos", botFilter: "all",
+  data: {},            // name -> {online, status, balance, trades, custom}
+  pair: PAIRS[0], tf: "5m", candles: [], hover: null,
+};
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const symbol = (pair) => pair.split(":")[0].replace("/", "");
+const okxId = (pair) => pair.split(":")[0].replace("/", "-") + "-SWAP";
+function dp(v) { const a = Math.abs(v); return a >= 1000 ? 1 : a >= 100 ? 2 : a >= 1 ? 3 : 5; }
+function fp(v) { if (v === null || v === undefined || isNaN(v)) return "–"; return Number(v).toLocaleString("en-US", { minimumFractionDigits: dp(v), maximumFractionDigits: dp(v) }); }
+function fu(v, d = 2) { if (v === null || v === undefined || isNaN(v)) return "–"; return Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }); }
+function signed(v, d = 2, suffix = "") { if (v === null || v === undefined || isNaN(v)) return "–"; return (v > 0 ? "+" : "") + fu(v, d) + suffix; }
+const cls = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
+function ago(ts) { const m = Math.round((Date.now() - ts) / 60000); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}j ${m % 60}m`; }
+function dt(ts) { const d = new Date(ts); return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) + " " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); }
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), 3000); }
+
+async function api(bot, path, opts = {}) {
+  const r = await fetch(bot.url + "/api/v1" + path, {
+    ...opts,
+    headers: { Authorization: "Basic " + state.auth, "Content-Type": "application/json", ...(opts.headers || {}) },
+  });
+  if (r.status === 401) throw Object.assign(new Error("auth"), { auth: true });
+  if (!r.ok) throw new Error(`${r.status}`);
+  return r.json();
+}
+
+// ---------- level Fib untuk order manual (f1/f0) yang belum fill ----------
+function manualLevels(tag, isShort) {
+  if (!tag || !tag.toLowerCase().startsWith("manual")) return null;
+  const v = {};
+  tag.replace(/,/g, " ").split(/\s+/).forEach((p) => { const [k, x] = p.split("="); if (x !== undefined && !isNaN(+x)) v[k.toLowerCase()] = +x; });
+  if (v.f1 !== undefined && v.f0 !== undefined) {
+    const rng = v.f0 - v.f1, lvl = (x) => v.f0 - x * rng;
+    return { sl: v.f1, l2: lvl(0.705), l3: lvl(0.79), tp1: lvl(0), tp2: lvl(-0.27), tp: lvl(-1) };
+  }
+  if (v.sl !== undefined && v.tp !== undefined) return { sl: v.sl, tp: v.tp };
+  return null;
+}
+
+// ---------- data ----------
+async function loadBot(bot) {
+  const d = state.data[bot.name] || (state.data[bot.name] = {});
+  try {
+    const [status, balance, trades, custom] = await Promise.all([
+      api(bot, "/status"), api(bot, "/balance"),
+      api(bot, "/trades?limit=50"), api(bot, "/trades/open/custom-data").catch(() => []),
+    ]);
+    const cmap = {};
+    for (const c of custom) cmap[c.trade_id] = Object.fromEntries(c.custom_data.map((x) => [x.key, x.value]));
+    Object.assign(d, { online: true, status, balance, trades: trades.trades || [], custom: cmap });
+  } catch (e) {
+    if (e.auth) throw e;
+    d.online = false;
+  }
+}
+
+async function poll() {
+  try {
+    await Promise.all(BOTS.map(loadBot));
+  } catch (e) {
+    if (e.auth) { logout("Username atau password salah."); return; }
+  }
+  render();
+}
+
+function allPositions() {
+  const out = [];
+  for (const b of BOTS) {
+    const d = state.data[b.name];
+    if (!d || !d.status) continue;
+    for (const t of d.status) out.push({ bot: b, t, c: d.custom[t.trade_id] || manualLevels(t.enter_tag, t.is_short) || {} });
+  }
+  return out.filter((x) => state.botFilter === "all" || x.bot.name === state.botFilter);
+}
+
+// ---------- render ----------
+function render() {
+  // bot status + summary
+  let bal = 0, upnl = 0, rpnl = 0;
+  $("botStatus").innerHTML = BOTS.map((b) => {
+    const d = state.data[b.name] || {};
+    if (d.online) {
+      bal += d.balance?.total || 0;
+      for (const t of d.status || []) upnl += t.profit_abs || 0;
+      for (const t of d.trades || []) if (!t.is_open) rpnl += t.close_profit_abs || 0;
+    }
+    return `<span><span class="dot ${d.online ? "on" : d.online === false ? "off" : ""}"></span>${esc(b.name)}</span>`;
+  }).join("");
+  $("sumBal").textContent = fu(bal);
+  $("sumUpnl").textContent = signed(upnl); $("sumUpnl").className = "num " + cls(upnl);
+  $("sumRpnl").textContent = signed(rpnl); $("sumRpnl").className = "num " + cls(rpnl);
+
+  $("botFilter").innerHTML = ["all", ...BOTS.map((b) => b.name)].map((n) =>
+    `<span class="chip ${state.botFilter === n ? "active" : ""}" data-bot="${esc(n)}">${n === "all" ? "Semua bot" : esc(n)}</span>`).join("");
+
+  const items = allPositions();
+  const positions = items.filter((x) => x.t.amount > 0);
+  const orders = items.filter((x) => x.t.has_open_orders);
+  $("nPos").textContent = positions.length;
+  $("nOrd").textContent = orders.length;
+
+  let html = "";
+  if (state.tab === "pos") html = positions.length ? positions.map(posCard).join("") : `<div class="empty">Tiada posisi terbuka.<br>Order yang menunggu ada dalam tab Open Orders.</div>`;
+  if (state.tab === "ord") html = orders.length ? orders.map(orderCard).join("") : `<div class="empty">Tiada order terbuka.</div>`;
+  if (state.tab === "his") html = historyList();
+  $("list").innerHTML = html;
+  drawChart();
+}
+
+function levelsHtml(t, c) {
+  const parts = [];
+  if (c.sl !== undefined) parts.push(`<span>SL <b class="down num">${fp(c.sl)}</b></span>`);
+  else if (t.amount > 0 && t.stop_loss_abs) parts.push(`<span>SL <b class="down num">${fp(t.stop_loss_abs)}</b></span>`);
+  const tps = [["TP1", c.tp1], ["TP2", c.tp2], ["TP3", c.tp]].filter(([, v]) => v !== undefined);
+  if (tps.length === 1 || (c.tp !== undefined && c.tp1 === undefined)) {
+    parts.push(`<span>TP <b class="up num">${fp(c.tp)}</b></span>`);
+  } else {
+    tps.forEach(([n, v], i) => parts.push(`<span class="${t.nr_of_successful_exits > i ? "hit" : ""}">${n} <b class="up num">${fp(v)}</b></span>`));
+  }
+  if (c.l2 !== undefined) {
+    const n = t.nr_of_successful_entries;
+    parts.push(`<span class="muted">DCA ${Math.max(n, 0)}/3 · L2 ${fp(c.l2)} · L3 ${fp(c.l3)}</span>`);
+  }
+  return parts.length ? `<div class="levels">${parts.join("")}</div>` : "";
+}
+
+function head(bot, t) {
+  return `<div class="card-head">
+    <span class="side ${t.is_short ? "short" : "long"}">${t.is_short ? "S" : "L"}</span>
+    <span class="pair">${esc(symbol(t.pair))}</span><span class="badge">Perpetual · Isolated ${t.leverage}x</span>
+    <span class="botchip">${esc(bot.name)} · #${t.trade_id}</span></div>`;
+}
+
+function posCard({ bot, t, c }) {
+  const size = t.amount * t.current_rate;
+  return `<div class="card">${head(bot, t)}
+    <div class="pnl-row">
+      <div><div class="lbl">Unrealized PNL (USDT)</div><div class="pnl num ${cls(t.profit_abs)}">${signed(t.profit_abs)}</div></div>
+      <div><div class="lbl" style="text-align:right">ROE</div><div class="roe num ${cls(t.profit_pct)}">${signed(t.profit_pct, 2, "%")}</div></div>
+    </div>
+    <div class="grid num">
+      <div><span class="lbl">Size (USDT)</span><b>${fu(size)}</b></div>
+      <div><span class="lbl">Margin (USDT)</span><b>${fu(t.stake_amount)}</b></div>
+      <div><span class="lbl">Jarak SL</span><b>${t.stoploss_current_dist_pct !== undefined ? fu(Math.abs(t.stoploss_current_dist_pct)) + "%" : "–"}</b></div>
+      <div><span class="lbl">Entry Price</span><b>${fp(t.open_rate)}</b></div>
+      <div><span class="lbl">Mark Price</span><b>${fp(t.current_rate)}</b></div>
+      <div><span class="lbl">Liq. Price</span><b style="color:var(--orange)">${fp(t.liquidation_price)}</b></div>
+    </div>
+    ${levelsHtml(t, c)}
+    <div class="lbl" style="margin-top:8px">Dibuka ${dt(t.open_timestamp)} (${ago(t.open_timestamp)} lalu) · ${esc(t.enter_tag || "")}</div>
+    <div class="actions">
+      <button class="btn" data-chart="${esc(t.pair)}" data-tf="${esc(bot.tf)}">Lihat carta</button>
+      <button class="btn danger" data-close="${esc(bot.name)}" data-id="${t.trade_id}">Close Position</button>
+    </div></div>`;
+}
+
+function orderCard({ bot, t, c }) {
+  const o = (t.orders || []).find((x) => x.is_open) || {};
+  const isEntry = o.ft_order_side === (t.is_short ? "sell" : "buy");
+  return `<div class="card">${head(bot, t)}
+    <div class="grid num">
+      <div><span class="lbl">Jenis</span><b>${esc((o.order_type || "limit").toUpperCase())} ${isEntry ? (t.amount > 0 ? "DCA" : "Entry") : "Exit"}</b></div>
+      <div><span class="lbl">Harga</span><b>${fp(o.safe_price)}</b></div>
+      <div><span class="lbl">Harga semasa</span><b>${fp(t.current_rate)}</b></div>
+      <div><span class="lbl">Amount</span><b>${o.amount ?? "–"}</b></div>
+      <div><span class="lbl">Margin (USDT)</span><b>${fu(t.stake_amount)}</b></div>
+      <div><span class="lbl">Jarak</span><b>${o.safe_price ? fu(((o.safe_price - t.current_rate) / t.current_rate) * 100) + "%" : "–"}</b></div>
+    </div>
+    ${levelsHtml(t, c) || `<div class="levels muted">SL/TP diset sebaik order fill (ikut Fib semasa).</div>`}
+    <div class="lbl" style="margin-top:8px">Diletak ${o.order_timestamp ? dt(o.order_timestamp) + " (" + ago(o.order_timestamp) + " lalu)" : "–"} · ${esc(t.enter_tag || "")}</div>
+    <div class="actions">
+      <button class="btn" data-chart="${esc(t.pair)}" data-tf="${esc(bot.tf)}">Lihat carta</button>
+      <button class="btn danger" data-cancel="${esc(bot.name)}" data-id="${t.trade_id}">Cancel Order</button>
+    </div></div>`;
+}
+
+function historyList() {
+  const rows = [];
+  for (const b of BOTS) {
+    if (state.botFilter !== "all" && state.botFilter !== b.name) continue;
+    for (const t of state.data[b.name]?.trades || []) if (!t.is_open) rows.push({ b, t });
+  }
+  rows.sort((a, z) => (z.t.close_timestamp || 0) - (a.t.close_timestamp || 0));
+  if (!rows.length) return `<div class="empty">Belum ada trade yang ditutup.</div>`;
+  return rows.map(({ b, t }) => `<div class="card">${head(b, t)}
+    <div class="hist num">
+      <div class="lbl">Entry → Exit</div><div class="lbl" style="text-align:right">PNL (USDT)</div>
+      <div>${fp(t.open_rate)} → ${fp(t.close_rate)}</div>
+      <div style="text-align:right" class="${cls(t.close_profit_abs)}"><b>${signed(t.close_profit_abs)}</b> (${signed(t.close_profit_pct, 2, "%")})</div>
+      <div class="lbl">${dt(t.open_timestamp)} → ${t.close_timestamp ? dt(t.close_timestamp) : "–"}</div>
+      <div class="lbl" style="text-align:right">${esc(t.exit_reason || "")}</div>
+    </div></div>`).join("");
+}
+
+// ---------- actions ----------
+document.addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-tab],[data-bot],[data-chart],[data-close],[data-cancel],[data-tfsel]");
+  if (!el) return;
+  if (el.dataset.tab) {
+    state.tab = el.dataset.tab;
+    document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b === el));
+    render();
+  } else if (el.dataset.bot) {
+    state.botFilter = el.dataset.bot; render();
+  } else if (el.dataset.chart) {
+    state.pair = el.dataset.chart; $("pairSel").value = state.pair;
+    setTf(el.dataset.tf === "1h" ? "1h" : el.dataset.tf);
+  } else if (el.dataset.tfsel) {
+    setTf(el.dataset.tfsel);
+  } else if (el.dataset.close || el.dataset.cancel) {
+    const bot = BOTS.find((b) => b.name === (el.dataset.close || el.dataset.cancel));
+    const id = el.dataset.id;
+    const what = el.dataset.close ? `Tutup posisi #${id} (${bot.name}) pada harga market?` : `Batalkan order #${id} (${bot.name})?`;
+    if (!confirm(what)) return;
+    try {
+      if (el.dataset.close) await api(bot, "/forceexit", { method: "POST", body: JSON.stringify({ tradeid: String(id), ordertype: "market" }) });
+      else await api(bot, `/trades/${id}/open-order`, { method: "DELETE" });
+      toast(el.dataset.close ? "Posisi ditutup." : "Order dibatalkan.");
+      setTimeout(poll, 800);
+    } catch (e) { toast("Gagal: " + e.message); }
+  }
+});
+
+// ---------- chart (data candle awam OKX) ----------
+function setTf(tf) {
+  state.tf = tf;
+  $("tfs").innerHTML = TFS.map(([k]) => `<button data-tfsel="${k}" class="${k === tf ? "active" : ""}">${k}</button>`).join("");
+  loadCandles();
+}
+
+async function loadCandles() {
+  const bar = TFS.find(([k]) => k === state.tf)[1];
+  const want = `${state.pair}|${state.tf}`;
+  try {
+    const r = await fetch(`https://www.okx.com/api/v5/market/candles?instId=${okxId(state.pair)}&bar=${bar}&limit=300`);
+    const j = await r.json();
+    if (want !== `${state.pair}|${state.tf}`) return;
+    state.candles = (j.data || []).map((x) => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4] })).reverse();
+    drawChart();
+  } catch (e) { /* cuba lagi pada kitaran seterusnya */ }
+}
+
+function sma(arr, n) {
+  const out = []; let s = 0;
+  for (let i = 0; i < arr.length; i++) { s += arr[i]; if (i >= n) s -= arr[i - n]; out.push(i >= n - 1 ? s / n : null); }
+  return out;
+}
+
+function overlays() {
+  const lines = [];
+  for (const { bot, t, c } of allPositionsAllBots()) {
+    if (t.pair !== state.pair) continue;
+    const tag = `${t.is_short ? "S" : "L"} ${bot.name}`;
+    const filled = t.amount > 0;
+    if (filled) {
+      lines.push({ p: t.open_rate, color: "#e3b341", label: `Entry ${tag}` });
+      if (t.liquidation_price) lines.push({ p: t.liquidation_price, color: "#ff8a3d", dash: [2, 3], label: "Liq." });
+    }
+    const o = (t.orders || []).find((x) => x.is_open);
+    if (o) lines.push({ p: o.safe_price, color: "#4c8dff", dash: [6, 4], label: `Limit ${tag}` });
+    const sl = c.sl ?? (filled ? t.stop_loss_abs : undefined);
+    if (sl) lines.push({ p: sl, color: "#ef4d5f", label: "SL" });
+    [["TP1", c.tp1], ["TP2", c.tp2], ["TP3", c.tp]].forEach(([n, v], i) => {
+      if (v !== undefined && !(t.nr_of_successful_exits > i)) lines.push({ p: v, color: "#26b37f", dash: [6, 4], label: c.tp1 === undefined ? "TP" : n });
+    });
+    if (c.l2 !== undefined && t.nr_of_successful_entries < 2) lines.push({ p: c.l2, color: "#4c8dff", dash: [2, 4], label: "DCA L2" });
+    if (c.l3 !== undefined && t.nr_of_successful_entries < 3) lines.push({ p: c.l3, color: "#4c8dff", dash: [2, 4], label: "DCA L3" });
+  }
+  return lines;
+}
+function allPositionsAllBots() {
+  const keep = state.botFilter; state.botFilter = "all";
+  const r = allPositions(); state.botFilter = keep; return r;
+}
+
+function drawChart() {
+  const cv = $("chart"), wrap = $("chartWrap");
+  const W = wrap.clientWidth, H = wrap.clientHeight, r = window.devicePixelRatio || 1;
+  if (cv.width !== W * r || cv.height !== H * r) { cv.width = W * r; cv.height = H * r; }
+  const g = cv.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H);
+  const C = state.candles; if (!C.length) return;
+  const axisW = 78, axisH = 22, pw = W - axisW, ph = H - axisH;
+  const cw = 7, n = Math.min(C.length, Math.floor(pw / cw));
+  const vis = C.slice(-n), off = C.length - n;
+  let lo = Math.min(...vis.map((c) => c.l)), hi = Math.max(...vis.map((c) => c.h));
+  const span = hi - lo || hi * 0.01;
+  const ov = overlays().filter((l) => l.p > lo - span * 1.2 && l.p < hi + span * 1.2);
+  for (const l of ov) { lo = Math.min(lo, l.p); hi = Math.max(hi, l.p); }
+  const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+  const y = (p) => ph - ((p - lo) / (hi - lo)) * ph;
+  const x = (i) => i * cw + cw / 2;
+
+  // grid + price axis
+  g.font = "11px system-ui"; g.textBaseline = "middle";
+  for (let k = 0; k <= 6; k++) {
+    const p = lo + ((hi - lo) * k) / 6, yy = y(p);
+    g.strokeStyle = "#20242d"; g.beginPath(); g.moveTo(0, yy); g.lineTo(pw, yy); g.stroke();
+    g.fillStyle = "#8b919d"; g.fillText(fp(p), pw + 6, yy);
+  }
+  // time axis
+  g.textBaseline = "top";
+  const step = Math.max(1, Math.round(n / 6));
+  for (let i = 0; i < n; i += step) {
+    const d = new Date(vis[i].t);
+    const s = ["1h", "4h"].includes(state.tf) ? d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) + " " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    g.fillStyle = "#8b919d"; g.fillText(s, x(i) - 14, ph + 5);
+  }
+  // MA
+  const closes = C.map((c) => c.c);
+  [[sma(closes, 20), "#c9a227"], [sma(closes, 50), "#a066ff"]].forEach(([m, col]) => {
+    g.strokeStyle = col; g.lineWidth = 1; g.beginPath(); let started = false;
+    for (let i = 0; i < n; i++) { const v = m[off + i]; if (v === null) continue; started ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)); started = true; }
+    g.stroke();
+  });
+  // candles
+  vis.forEach((c, i) => {
+    const up = c.c >= c.o; g.strokeStyle = g.fillStyle = up ? "#26b37f" : "#ef4d5f";
+    g.beginPath(); g.moveTo(x(i), y(c.h)); g.lineTo(x(i), y(c.l)); g.stroke();
+    const top = y(Math.max(c.o, c.c)), hgt = Math.max(1, Math.abs(y(c.o) - y(c.c)));
+    g.fillRect(x(i) - 2.5, top, 5, hgt);
+  });
+  // overlays
+  g.textBaseline = "middle";
+  for (const l of ov) {
+    const yy = y(l.p);
+    g.setLineDash(l.dash || []); g.strokeStyle = l.color; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(0, yy); g.lineTo(pw, yy); g.stroke(); g.setLineDash([]);
+    const txt = `${l.label} ${fp(l.p)}`; const tw = g.measureText(txt).width + 8;
+    g.fillStyle = l.color; g.fillRect(pw - tw - 4, yy - 8, tw, 16);
+    g.fillStyle = "#0e1014"; g.fillText(txt, pw - tw, yy);
+  }
+  // last price tag
+  const last = C[C.length - 1], ly = y(last.c);
+  g.fillStyle = last.c >= last.o ? "#26b37f" : "#ef4d5f";
+  g.fillRect(pw, ly - 9, axisW, 18); g.fillStyle = "#fff"; g.fillText(fp(last.c), pw + 6, ly);
+  // hover crosshair
+  const hv = state.hover;
+  const ci = hv ? Math.min(n - 1, Math.max(0, Math.floor(hv.x / cw))) : n - 1;
+  const hc = vis[ci];
+  $("ohlc").innerHTML = `O <span>${fp(hc.o)}</span> H <span>${fp(hc.h)}</span> L <span>${fp(hc.l)}</span> C <span class="${hc.c >= hc.o ? "up" : "down"}">${fp(hc.c)}</span>`;
+  if (hv && hv.x < pw && hv.y < ph) {
+    g.strokeStyle = "#5b6270"; g.setLineDash([3, 3]);
+    g.beginPath(); g.moveTo(x(ci), 0); g.lineTo(x(ci), ph); g.moveTo(0, hv.y); g.lineTo(pw, hv.y); g.stroke(); g.setLineDash([]);
+    const p = lo + ((ph - hv.y) / ph) * (hi - lo);
+    g.fillStyle = "#2a2f3a"; g.fillRect(pw, hv.y - 9, axisW, 18); g.fillStyle = "#fff"; g.fillText(fp(p), pw + 6, hv.y);
+  }
+}
+$("chart").addEventListener("mousemove", (e) => { const b = e.target.getBoundingClientRect(); state.hover = { x: e.clientX - b.left, y: e.clientY - b.top }; drawChart(); });
+$("chart").addEventListener("mouseleave", () => { state.hover = null; drawChart(); });
+window.addEventListener("resize", drawChart);
+
+// ---------- login ----------
+function logout(msg) {
+  localStorage.removeItem(AUTH_KEY); state.auth = null;
+  $("appView").hidden = true; $("loginView").hidden = false; $("loginErr").textContent = msg || "";
+}
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  state.auth = btoa(`${$("u").value}:${$("p").value}`);
+  try { await api(BOTS[0], "/show_config"); localStorage.setItem(AUTH_KEY, state.auth); start(); }
+  catch (err) { $("loginErr").textContent = err.auth ? "Username atau password salah." : "Bot 8080 tak dapat dihubungi."; }
+});
+
+let timers = [];
+function start() {
+  $("loginView").hidden = true; $("appView").hidden = false;
+  $("pairSel").innerHTML = PAIRS.map((p) => `<option value="${esc(p)}">${esc(symbol(p))}</option>`).join("");
+  $("pairSel").value = state.pair;
+  $("pairSel").onchange = (e) => { state.pair = e.target.value; loadCandles(); };
+  setTf(state.tf);
+  poll();
+  timers.forEach(clearInterval);
+  timers = [setInterval(poll, 5000), setInterval(loadCandles, 4000)];
+}
+
+if (state.auth) start(); else logout();
+</script>
+</body>
+</html>

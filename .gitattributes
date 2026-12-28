@@ -1,0 +1,2 @@
+# Skrip shell mesti LF, kalau tak bash di server gagal ("bad interpreter").
+*.sh text eol=lf
