@@ -1,0 +1,79 @@
+# Test every push and pull request; deploy to the server when main passes.
+# Setup and secrets: see "Automatic deploy" in README.md.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]   # docs only: do not restart the bots
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check shell scripts
+        run: shellcheck --severity=warning docker/*.sh
+      - name: Check docker-compose.yml
+        run: docker compose config --quiet
+      - name: Build the bot image
+        run: docker build -f docker/Dockerfile -t bot .
+      - name: Check configs and strategies
+        run: |
+          chmod -R a+rwX user_data   # the image runs as uid 1000
+          docker run --rm -v "$PWD:/repo" -w /repo --entrypoint python bot scripts/ci_check.py
+
+  deploy:
+    needs: test
+    # Skipped until the server secrets exist and the DEPLOY_ENABLED variable is "true".
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: deploy              # one deploy at a time; never interrupt a running one
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write            # passwordless login to Tailscale
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci
+          ping: ${{ secrets.DEPLOY_HOST }}
+      - name: Deploy
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          REMOTE_USER: ${{ secrets.DEPLOY_USER }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy)
+          # accept-new is enough: Tailscale has already authenticated the machine.
+          # Only tracked files are sent; databases, .env and private configs on the server stay as they are.
+          git archive --format=tar.gz HEAD \
+            docker-compose.yml .dockerignore docker dashboard user_data/strategies \
+            config.futures.json config.fiboniq-3m.json config.fiboniq-5m.json config.fiboniq-15m.json |
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+            -o ServerAliveInterval=30 "$REMOTE_USER@$HOST" '
+              set -eu
+              cd ~/fiboniq
+              for f in config.private.json config.server.json; do
+                [ -f "$f" ] || { echo "Missing ~/fiboniq/$f: run scripts/deploy-pi.ps1 once first"; exit 1; }
+              done
+              tar -xzf -
+              bash docker/pi-setup.sh </dev/null
+            '

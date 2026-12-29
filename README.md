@@ -29,6 +29,8 @@ start-fiboniq.ps1                     # starts every bot in its own window
 dashboard/positions.html              # Fiboniq Desk: exchange-style positions page
 docker-compose.yml, docker/           # the 4 bots in Docker (Raspberry Pi / server)
 scripts/deploy-pi.ps1                 # deploys and starts the bots on a Pi over Tailscale
+.github/workflows/ci-cd.yml           # tests every push and deploys main to the server
+scripts/ci_check.py                   # pre-deploy config and strategy checks
 scripts/convert_csv.py                # converts your own CSV files to Freqtrade format
 scripts/crypto_backtest.py            # fast backtest on crypto data downloaded by Freqtrade
 scripts/stock_backtest.py             # the same strategies on intraday stock data
@@ -186,6 +188,11 @@ Open **http://127.0.0.1:8080/positions.html** and log in with the username and p
 - **History:** closed trades from every bot.
 - **Chart:** live OKX candles (1m/3m/5m/15m/1h/4h) with entry, SL, TP, limit/DCA, liquidation, MA20 and MA50 lines.
 
+The **Winrate** button opens a monthly calendar (`/positions.html#winrate`):
+- Each day shows its winrate, trades won out of trades closed, and PNL. Trades count on the day they close, in your device's time zone.
+- The top row sums up the month: winrate, closed trades, won/lost, net PNL and profitable days.
+- Use the arrows for earlier months and the chips to see one bot. All history comes from the bots' own databases.
+
 The source is `dashboard/positions.html`. `start-fiboniq.ps1` copies it to the FreqUI folder each time it starts the bots.
 The `CORS_origins` entry in `config.private.json` lets this page (and FreqUI) read the bots on ports 8081 to 8083.
 
@@ -224,6 +231,49 @@ Useful commands on the Pi (in `~/fiboniq`): `docker compose ps`, `docker compose
 
 The ports are open on all of the Pi's interfaces (home LAN + Tailscale) and protected by the API password. Do not forward them on your router.
 For Tailscale only, put `BIND_IP=<Pi's Tailscale IP>` in `~/fiboniq/.env`.
+
+### Automatic deploy: `git push` updates the server (GitHub Actions)
+
+`.github/workflows/ci-cd.yml` runs on every push to `main`:
+1. **Test:** builds the bot image, validates each bot's config, requires `dry_run: true`, and runs each strategy on test candles.
+2. **Deploy** (only if the tests pass): joins Tailscale, sends the tracked files to `~/fiboniq`, rebuilds and restarts the 4 bots, then waits until each one answers.
+
+Databases, `.env`, `config.private.json` and `config.server.json` on the server are not touched. If you change `config.private.json`, run `deploy-pi.ps1` again.
+Changes to docs only do not restart the bots. Pull requests are tested but never deployed. To undo a bad deploy: `git revert <commit>`, then `git push`.
+
+**One-time setup** (the server must already have been set up once with `deploy-pi.ps1`):
+
+1. In the [Tailscale access controls](https://login.tailscale.com/admin/acls), add the tag. If your policy is not the default "allow all", also let `tag:ci` reach the server on port 22.
+   ```json
+   "tagOwners": { "tag:ci": ["autogroup:admin"] }
+   ```
+2. In Tailscale, open **Settings > Trust credentials**, add an **OpenID Connect** credential with issuer **GitHub**, scope **Auth Keys: write**, tag `tag:ci`, and this subject (only `main` of this repo can use it):
+   ```
+   repo:aniqbinlutpi@184796886/tradeai@1514855554:ref:refs/heads/main
+   ```
+   Keep the client ID and audience it shows for step 4.
+3. Create an SSH key only for deploys (press Enter twice for no passphrase) and allow it on the server:
+   ```powershell
+   ssh-keygen -t ed25519 -C github-deploy -f "$HOME\.ssh\tradeai_deploy"
+   ```
+   ```powershell
+   Get-Content "$HOME\.ssh\tradeai_deploy.pub" | ssh <user>@<server> "mkdir -p ~/.ssh && chmod 700 ~/.ssh && tr -d '\r' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+   ```
+4. Save the secrets. `gh` asks for each value (`DEPLOY_HOST` is the server's Tailscale IP):
+   ```powershell
+   gh secret set TS_OAUTH_CLIENT_ID
+   gh secret set TS_AUDIENCE
+   gh secret set DEPLOY_HOST
+   gh secret set DEPLOY_USER
+   cmd /c "gh secret set DEPLOY_SSH_KEY < %USERPROFILE%\.ssh\tradeai_deploy"
+   ```
+5. Turn deploys on, then start the first one. Until this variable is set, only the tests run.
+   ```powershell
+   gh variable set DEPLOY_ENABLED --body true
+   gh workflow run ci-cd.yml
+   ```
+
+The deploy user must be able to run `docker` without a sudo password.
 
 ## 7. Going live (only once you are confident)
 

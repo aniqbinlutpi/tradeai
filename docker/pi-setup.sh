@@ -26,5 +26,21 @@ if [ "$(stat -c %u user_data)" != "1000" ]; then sudo chown -R 1000:1000 user_da
 
 echo "== Building the image and starting the bots"
 $DOCKER compose up -d --build --force-recreate --remove-orphans
-sleep 5
+
+echo "== Waiting for every bot to answer (up to 4 minutes)"
+deadline=$((SECONDS + 240))
+for bot in swing-1h:8080 fiboniq-5m:8081 fiboniq-3m:8082 fiboniq-15m:8083; do
+  name="${bot%:*}"
+  until $DOCKER compose exec -T "$name" python -c \
+    "import urllib.request as u; u.urlopen('http://127.0.0.1:${bot#*:}/api/v1/ping', timeout=5)" \
+    >/dev/null 2>&1; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "$name is not answering. Check on the server: docker compose logs --tail 50 $name"
+      $DOCKER compose ps
+      exit 1
+    fi
+    sleep 5
+  done
+  echo "$name OK"
+done
 $DOCKER compose ps
